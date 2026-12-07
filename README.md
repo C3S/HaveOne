@@ -3,3 +3,103 @@
 Habitat Augmented Virtuality Experiment One: Using a Kinect One to aid communication on the 39c3's Bits&Bäume / about:freedom habitat.
 
 Based on the DiscreteGestureBasics-WPF sample included in the Kinect SDK 2.0.
+
+## Goal
+
+A Kinect v2 tracks people. A mini moving head, driven via DMX from a Windows PC, follows a person with its light spot on the floor and reacts to gestures (color, gobo, dimmer). There is no fog machine: the effect is a gobo symbol projected onto the floor.
+
+## Hardware and software
+
+| Part | Details |
+|---|---|
+| Sensor | Kinect v2 (Xbox One) with Windows adapter |
+| PC | Windows 10 (required by the Kinect SDK 2.0), .NET Framework 4.8 |
+| Moving head | "YoKen" 60 W LED mini moving head (spot), 7 colors + white, 7 gobos + open, pan 540°, tilt 205°, 9 or 11 DMX channels |
+| DMX interface | Eurolite USB-DMX512 PRO |
+
+### DMX interface notes (verified)
+
+- Shows up as an FTDI chip ("FT232R USB UART", VID 0403, PID 6001) with a virtual COM port.
+- Protocol: Enttec DMX USB Pro, label 6 ("Send DMX"). In QLC+ the mode "Pro RX/TX" works.
+- The baud rate matters: **250000 baud, 8N2**. Nothing reaches the fixture at 57600 baud.
+- **Do not run it through a USB hub.** On the hub, frames were sent without errors but the fixture did not react.
+- Send at a fixed rate (30–40 Hz) from a timer, not on every Kinect frame, to avoid buffer overruns in the interface.
+- Accessories: DMX terminator in the fixture's DMX OUT; the interface goes into DMX IN (male XLR on this fixture).
+
+### Moving head notes
+
+- Only the fixed gobos on the gobo wheel can be projected; no custom images or animation. Colors are a fixed color wheel, no RGB mixing.
+- The stepper motors are rather slow and audible; the beam lags behind fast movements.
+- For light output: dimmer > 9, strobe ≥ 250 ("strobe off"), auto/sound channel < 60 (DMX mode), sound mode off in the fixture menu.
+- Direction (measured): increasing pan turns the head left, increasing tilt lowers it.
+
+Channel table, fixture menu and addressing: see [DmxTest/README.md](DmxTest/README.md).
+
+## Projects
+
+- `DiscreteGestureBasics-WPF.csproj`: the Kinect application (WPF, .NET Framework 4.8, Kinect SDK 2.0).
+- [`DmxTest/`](DmxTest/): stand-alone console tool that drives the moving head from the keyboard, to test the DMX interface without the Kinect. Same target framework and C# 7.3, so the classes in `DmxTest/Dmx/` (`IDmxOutput`, `EnttecProOutput`, `MovingHead`) can be used in the WPF project unchanged.
+
+```powershell
+dotnet build DmxTest\DmxTest.csproj
+DmxTest\bin\Debug\net48\DmxTest.exe -list
+DmxTest\bin\Debug\net48\DmxTest.exe -port COM7
+```
+
+## Architecture
+
+```
+Kinect v2 --(SDK 2.0, BodyFrame)--> C# app --(SerialPort)--> USB-DMX interface --(XLR)--> moving head
+                                      |
+                                      +-- skeleton -> target point on the floor -> pan/tilt
+                                      +-- HandState -> color/gobo/dimmer
+```
+
+Building blocks:
+
+1. **Kinect input:** BodyFrame reader (exists). Provides joints, `HandState` and `FloorClipPlane` per frame.
+2. **Target selection:** pick one person (e.g. the closest or the first tracked).
+3. **Smoothing:** `smoothed += 0.2 * (new - smoothed)` on the target point.
+4. **Geometry:** project the target onto the floor and compute pan/tilt relative to the fixture position (see below).
+5. **DMX output:** 512-channel buffer, sent by a timer at a fixed rate.
+6. **Gestures:** `HandState` open/closed/lasso switches gobo, color, dimmer.
+7. **Calibration:** pan/tilt offsets and fixture position in a configuration file, not in code (also COM port, channel numbers, send rate).
+
+### Geometry: person → pan/tilt
+
+`BodyFrame.FloorClipPlane` gives the floor plane A·x + B·y + C·z + W = 0, with (A, B, C) the "up" normal and W the height of the Kinect above the floor. This makes the coordinate system independent of the Kinect's tilt.
+
+```csharp
+// floor = bodyFrame.FloorClipPlane (x, y, z = up normal, w = Kinect height)
+// p     = body.Joints[JointType.SpineBase].Position
+// head  = measured position of the moving head in Kinect camera space (meters)
+
+Vector3 up = new Vector3(floor.X, floor.Y, floor.Z);
+Vector3 P  = new Vector3(p.X, p.Y, p.Z);
+Vector3 target = P - (Vector3.Dot(up, P) + floor.W) * up;   // point on the floor
+Vector3 fwd    = Vector3.Normalize(new Vector3(0, 0, 1) - up * up.Z);
+Vector3 right  = Vector3.Cross(up, fwd);
+
+Vector3 d = target - head;
+float dx = Vector3.Dot(d, right), dz = Vector3.Dot(d, fwd), dy = Vector3.Dot(d, up);
+
+double pan  = Math.Atan2(dx, dz) * 180 / Math.PI;                         // direction
+double tilt = Math.Atan2(Math.Sqrt(dx * dx + dz * dz), -dy) * 180 / Math.PI; // 0° = straight down
+// then scale with 540° (pan) / 205° (tilt) plus offsets to 16 bit and write coarse + fine channels
+```
+
+To check: the sign of `right`/`dx` (handedness is easy to mix up), and the zero direction of the fixture (use `panOffset`/`tiltOffset`). Calibrate by standing at a known spot and adjusting the offsets until the spot is at the person's feet, then cross-check at two or three other spots.
+
+## Safety
+
+- Moving heads are very bright: always aim at the floor/feet, never at head height. The geometry targets the floor point; keep it that way.
+- Mount the fixture securely (clamp plus safety cable), preferably high and steep above the area so the gobo is not stretched into an oval.
+- Dark room and light floor; 60 W LED has little effect otherwise.
+
+## Next steps
+
+1. Bring the `DmxTest/Dmx/` classes into the WPF project.
+2. Connect the Kinect skeleton to the DMX output (fixed fixture position, one body, pan/tilt only).
+3. Add calibration and smoothing.
+4. Add gestures (color, gobo, dimmer).
+5. Optional: a ceiling projector for a real avatar, with the moving head as accent light.

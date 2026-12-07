@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Stand-alone-Test fuer das DMX-Interface (Eurolite USB-DMX512 PRO).
+    Gleiches Zielframework wie DiscreteGestureBasics-WPF.csproj (.NET Framework 4.8)
+    und C# 7.3 (Standard fuer net48), damit die Dateien in Dmx\ ohne Aenderung
+    in das WPF-Projekt uebernommen werden koennen.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <RootNamespace>HaveOne.DmxTest</RootNamespace>
+    <AssemblyName>DmxTest</AssemblyName>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Nur fuer die Anzeige der Geraetenamen bei "-list" (WMI). -->
+    <Reference Include="System.Management" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Erlaubt "dotnet build" auch ohne installiertes .NET-4.8-Targeting-Pack. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
