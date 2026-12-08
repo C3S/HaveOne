@@ -104,5 +104,23 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics.Properties {
                 return ResourceManager.GetString("SensorNotAvailableStatusText", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Sucht eine lokalisierte Zeichenfolge, die Kinect bricht immer wieder ab ähnelt.
+        /// </summary>
+        public static string SensorUnstableCaption {
+            get {
+                return ResourceManager.GetString("SensorUnstableCaption", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Sucht eine lokalisierte Zeichenfolge, die Die Kinect war in der letzten Minute {0}-mal nicht verfügbar. ... ähnelt.
+        /// </summary>
+        public static string SensorUnstableMessageFormat {
+            get {
+                return ResourceManager.GetString("SensorUnstableMessageFormat", resourceCulture);
+            }
+        }
     }
 }

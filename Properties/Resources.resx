@@ -132,4 +132,21 @@
   <data name="SensorNotAvailableStatusText" xml:space="preserve">
     <value>Kinect not available!</value>
   </data>
+  <data name="SensorUnstableCaption" xml:space="preserve">
+    <value>Kinect bricht immer wieder ab</value>
+  </data>
+  <data name="SensorUnstableMessageFormat" xml:space="preserve">
+    <value>Die Kinect war in der letzten Minute {0}-mal nicht verfügbar.
+
+Unter Windows 11 liegt das meist an den Audioverbesserungen des Kinect-Mikrofons. So lässt es sich beheben:
+
+1. Win + R drücken, „mmsys.cpl“ eingeben und Enter drücken.
+2. Den Reiter „Aufnahme“ öffnen. Fehlt die Kinect in der Liste: rechte Maustaste in die Liste und „Getrennte Geräte anzeigen“ wählen.
+3. „Mikrofonarray (Xbox NUI Sensor)“ doppelklicken und den Reiter „Erweitert“ öffnen.
+4. Den Haken bei „Audioverbesserungen aktivieren“ entfernen und mit OK bestätigen.
+5. Falls unter Einstellungen → System → Sound beim Mikrofonarray „Audioverbesserungen“ oder „Sprachklarheit“ angezeigt wird, dort ebenfalls „Aus“ wählen.
+6. Die Kinect kurz abziehen und wieder anstecken.
+
+Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Windows-Updates kann die Einstellung wieder eingeschaltet sein.</value>
+  </data>
 </root>

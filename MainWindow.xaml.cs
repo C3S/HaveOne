@@ -19,6 +19,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using System.Collections.Generic;
     using System.Collections.ObjectModel;
     using System.ComponentModel;
+    using System.Diagnostics;
+    using System.Globalization;
     using System.Windows;
     using System.Windows.Controls;
     using System.Windows.Input;
@@ -46,6 +48,34 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         
         /// <summary> List of gesture detectors, there will be one detector created for each potential body (max of 6) </summary>
         private List<GestureDetector> gestureDetectorList = null;
+
+        /// <summary> Time window in which sensor drop-outs are counted </summary>
+        private static readonly TimeSpan SensorDropoutWindow = TimeSpan.FromMinutes(1);
+
+        /// <summary> Number of drop-outs within SensorDropoutWindow that triggers the troubleshooting hint </summary>
+        private const int SensorDropoutHintThreshold = 2;
+
+        /// <summary>
+        /// The hint is only shown this long after the app started, so that someone unplugging the cable
+        /// later during normal operation does not get it
+        /// </summary>
+        private static readonly TimeSpan SensorDropoutHintArmedFor = TimeSpan.FromMinutes(5);
+
+        /// <summary> Time since the app started; a Stopwatch, because the system clock may jump right after boot </summary>
+        private readonly Stopwatch appUptime = Stopwatch.StartNew();
+
+        /// <summary> Uptimes at which the sensor became unavailable within the last SensorDropoutWindow </summary>
+        private readonly Queue<TimeSpan> sensorDropouts = new Queue<TimeSpan>();
+
+        /// <summary> True once the troubleshooting hint was shown; it is shown at most once per run </summary>
+        private bool sensorDropoutHintShown = false;
+
+        /// <summary>
+        /// True while the sensor is available. Only a change from available to unavailable counts as a drop-out:
+        /// while the sensor starts up, the SDK raises IsAvailableChanged(false) several times (once on Open
+        /// and once per VisualGestureBuilderFrameSource) before the sensor was ever available.
+        /// </summary>
+        private bool sensorWasAvailable = false;
 
         /// <summary>
         /// Initializes a new instance of the MainWindow class
@@ -224,6 +254,55 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             // on failure, set the status text
             this.StatusText = this.kinectSensor.IsAvailable ? Properties.Resources.RunningStatusText
                                                             : Properties.Resources.SensorNotAvailableStatusText;
+
+            // use the sensor's actual state, so an event that does not change it is not counted
+            if (this.kinectSensor.IsAvailable)
+            {
+                this.sensorWasAvailable = true;
+            }
+            else if (this.sensorWasAvailable)
+            {
+                this.sensorWasAvailable = false;
+                this.RegisterSensorDropout();
+            }
+        }
+
+        /// <summary>
+        /// Counts sensor drop-outs. A Kinect v2 that keeps dropping out every 15-30 seconds on Windows 11
+        /// is usually caused by audio enhancements on its microphone array; after repeated drop-outs
+        /// within one minute the user is shown how to turn them off, but only during the first
+        /// SensorDropoutHintArmedFor after the app started.
+        /// </summary>
+        private void RegisterSensorDropout()
+        {
+            TimeSpan now = this.appUptime.Elapsed;
+            if (now > SensorDropoutHintArmedFor)
+            {
+                return;
+            }
+
+            this.sensorDropouts.Enqueue(now);
+            while (now - this.sensorDropouts.Peek() > SensorDropoutWindow)
+            {
+                this.sensorDropouts.Dequeue();
+            }
+
+            if (this.sensorDropoutHintShown || this.sensorDropouts.Count < SensorDropoutHintThreshold)
+            {
+                return;
+            }
+
+            this.sensorDropoutHintShown = true;
+            string message = string.Format(CultureInfo.CurrentCulture, Properties.Resources.SensorUnstableMessageFormat, this.sensorDropouts.Count);
+
+            // show the box after the event handler has returned, so the sensor events are not blocked
+            this.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (this.kinectSensor != null)
+                {
+                    MessageBox.Show(this, message, Properties.Resources.SensorUnstableCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }));
         }
 
         /// <summary>
