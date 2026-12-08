@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "DmxTest": {
+      "commandName": "Project",
+      "commandLineArgs": "-port COM5"
+    }
+  }
+}
