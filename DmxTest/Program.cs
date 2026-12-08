@@ -96,21 +96,44 @@ Optionen:
   -baud N        Baudrate des COM-Ports (Standard 250000, wie QLC+)";
 
         private const string Keys =
-@"Tasten:
-  Pfeile         Pan/Tilt um Schrittweite, mit Umschalt x10
-  , .            Schrittweite kleiner/groesser
-  Pos1           Pan/Tilt Mitte
-  + -            Dimmer +/-16      0 = Dimmer aus, 9 = voll
-  c / C          Farbe vor/zurueck
-  g / G          Gobo vor/zurueck
-  s              Strobe durchschalten (aus/langsam/mittel/schnell)
-  v              Pan/Tilt-Speed durchschalten
-  a              Auto/Sound-Modus durchschalten (DMX = normale Steuerung)
-  k              Beliebigen Kanal direkt setzen
-  r              Reset des Moving Heads
-  Leertaste      Blackout an/aus
-  ?              Diese Hilfe
-  q / Esc        Beenden (Dimmer vorher auf 0)";
+@"Tastenbelegung (Kleinbuchstabe = vor, Grossbuchstabe = zurueck)
+
+ Bewegung
+  Pfeile           Pan/Tilt um Schrittweite, mit Umschalt x10
+  , .              Schrittweite kleiner/groesser (1..4096)
+  Pos1             Pan/Tilt Mitte
+
+ Helligkeit
+  0                Dimmer aus
+  1..8             Zwischenstufen: 10 20 28 38 50 66 90 130
+  9                Dimmer voll (255)
+  + -              Dimmer +/-16
+  Leertaste        Blackout an/aus
+
+ Farbe, Gobo, Effekte
+  c C              Farbrad: Weiss, 7 Farben, 6 Mischfarben, Farbwechsel auto
+  z Z              Zufallsfarbe (Rot..Pink), Wechsel alle 8 / 4 / 2 / 1 / 0,5 s
+                   oder aus; c, C und Feineinstellung der Farbe schalten sie aus
+  b                Zufallshelligkeit an/aus: mit jeder Farbe eine Stufe 1..9;
+                   startet die Zufallsfarbe (mittel), falls sie aus ist;
+                   0..9, + und - schalten sie aus
+  g G              Gobo-Rad: offen, Gobo 1..7, alle mit Shake, Gobowechsel auto
+  F1..F8           Gobo direkt: F1 offen, F2..F8 Gobo 1..7
+  x                Shake an/aus fuer das aktuelle Gobo
+  s S              Strobe: aus, langsam, mittel, schnell
+  v V              Pan/Tilt-Speed: schnell, mittel, langsam, sehr langsam
+  a A              Auto/Sound-Modus (DMX = normale Steuerung)
+
+ Feineinstellung (jeder Wert 0..255 erreichbar)
+  Tab, Umsch+Tab   Wert waehlen: Dimmer, Farbe, Gobo, Strobe, Speed, Modus
+                   (c, g, s, v, a, 0..9, + und - waehlen ihn ebenfalls)
+  Bild auf/ab      gewaehlten Wert +/-1, mit Umschalt +/-10
+
+ Sonstiges
+  k                Beliebigen Kanal direkt setzen
+  r                Reset (Referenzfahrt)
+  ? h              Diese Hilfe
+  q Esc            Beenden (Dimmer vorher auf 0)";
 
         private static readonly ushort[] Steps = { 1, 4, 16, 64, 256, 1024, 4096 };
 
@@ -187,7 +210,7 @@ Optionen:
                     head.Address,
                     head.ChannelCount,
                     head.Address + head.ChannelCount - 1);
-                Console.WriteLine("Start mit Dimmer 0. Mit 9 oder + Licht einschalten. Nicht in die Lampe schauen.");
+                Console.WriteLine("Start mit Dimmer 0. Mit 1..9 oder + Licht einschalten. Nicht in die Lampe schauen.");
                 Console.WriteLine();
                 Console.WriteLine(Keys);
                 Console.WriteLine();
@@ -303,24 +326,51 @@ Optionen:
         /// <summary>Interaktive Tastatursteuerung.</summary>
         private sealed class Controller
         {
+            /// <summary>
+            /// Dimmerwerte fuer die Tasten 0..9. Am YoKen sehen 10..15 gleich aus,
+            /// sichtbare Unterschiede erst ab etwa 20.
+            /// </summary>
+            private static readonly byte[] DimmerKeys = { 0, 10, 20, 28, 38, 50, 66, 90, 130, 255 };
+
+            private static readonly string[] ParamNames = { "Dimmer", "Farbe", "Gobo", "Strobe", "Speed", "Modus" };
+
             private readonly MovingHead head;
             private readonly IDmxOutput dmx;
+            private readonly RandomColorEffect randomColor;
+
+            // Rohwerte der Kanaele, Index = Param.
+            private readonly int[] values = new int[ParamNames.Length];
 
             private int pan = 32768;
             private int tilt = 32768;
             private int stepIndex = 4; // 256 = ein Schritt im groben Kanal
-            private int dimmer;
-            private int color;
-            private int gobo;
-            private int strobe;
-            private int speed;
-            private int auto;
+            private Param active = Param.Dimmer;
             private bool blackout;
 
             public Controller(MovingHead head, IDmxOutput dmx)
             {
                 this.head = head;
                 this.dmx = dmx;
+                this.randomColor = new RandomColorEffect(head);
+                this.randomColor.DimmerLevels = DimmerKeys.Skip(1).ToArray(); // Stufen 1..9
+
+                // Wie MovingHead.ApplySafeDefaults.
+                this.values[(int)Param.Dimmer] = 0;
+                this.values[(int)Param.Color] = MovingHead.Colors[0].Value;
+                this.values[(int)Param.Gobo] = MovingHead.Gobos[0].Value;
+                this.values[(int)Param.Strobe] = MovingHead.StrobeOpen;
+                this.values[(int)Param.Speed] = 0;
+                this.values[(int)Param.Auto] = MovingHead.AutoModeDmx;
+            }
+
+            private enum Param
+            {
+                Dimmer,
+                Color,
+                Gobo,
+                Strobe,
+                Speed,
+                Auto,
             }
 
             public void Run()
@@ -330,6 +380,24 @@ Optionen:
 
                 while (true)
                 {
+                    // Nicht blockierend warten, damit die Zufallsfarbe weiterlaeuft.
+                    while (!Console.KeyAvailable)
+                    {
+                        if (this.randomColor.Update(DateTime.Now))
+                        {
+                            this.values[(int)Param.Color] = this.randomColor.CurrentColor.Value;
+                            if (this.randomColor.RandomDimmer)
+                            {
+                                this.values[(int)Param.Dimmer] = this.randomColor.CurrentDimmer;
+                            }
+
+                            // Dimmer ueber Apply, damit ein Blackout Vorrang behaelt.
+                            this.Apply();
+                        }
+
+                        Thread.Sleep(20);
+                    }
+
                     ConsoleKeyInfo key = Console.ReadKey(true);
                     bool shift = (key.Modifiers & ConsoleModifiers.Shift) != 0;
                     int step = Steps[this.stepIndex] * (shift ? 10 : 1);
@@ -340,23 +408,37 @@ Optionen:
                         break;
                     }
 
-                    switch (key.Key)
+                    if (key.Key >= ConsoleKey.F1 && key.Key <= ConsoleKey.F8)
                     {
-                        // Richtungen am YoKen ausprobiert: Pan-Wert steigt = dreht nach links,
-                        // Tilt-Wert steigt = Kopf senkt sich.
-                        case ConsoleKey.LeftArrow: this.pan += step; break;
-                        case ConsoleKey.RightArrow: this.pan -= step; break;
-                        case ConsoleKey.UpArrow: this.tilt -= step; break;
-                        case ConsoleKey.DownArrow: this.tilt += step; break;
-                        case ConsoleKey.Home: this.pan = 32768; this.tilt = 32768; break;
-                        case ConsoleKey.Spacebar: this.blackout = !this.blackout; break;
-                        default:
-                            if (!this.HandleChar(key.KeyChar))
-                            {
-                                continue;
-                            }
+                        // F1 = offen, F2..F8 = Gobo 1..7; Shake bleibt, wie er war.
+                        bool shake = MovingHead.IsGoboShake(this.Get(Param.Gobo));
+                        this.Set(Param.Gobo, MovingHead.GoboValue(key.Key - ConsoleKey.F1, shake));
+                    }
+                    else
+                    {
+                        switch (key.Key)
+                        {
+                            // Richtungen am YoKen ausprobiert: Pan-Wert steigt = dreht nach links,
+                            // Tilt-Wert steigt = Kopf senkt sich.
+                            case ConsoleKey.LeftArrow: this.pan += step; break;
+                            case ConsoleKey.RightArrow: this.pan -= step; break;
+                            case ConsoleKey.UpArrow: this.tilt -= step; break;
+                            case ConsoleKey.DownArrow: this.tilt += step; break;
+                            case ConsoleKey.Home: this.pan = 32768; this.tilt = 32768; break;
+                            case ConsoleKey.Spacebar: this.blackout = !this.blackout; break;
+                            case ConsoleKey.Tab:
+                                this.active = (Param)Wrap((int)this.active + (shift ? -1 : 1), ParamNames.Length);
+                                break;
+                            case ConsoleKey.PageUp: this.Adjust(shift ? 10 : 1); break;
+                            case ConsoleKey.PageDown: this.Adjust(shift ? -10 : -1); break;
+                            default:
+                                if (!this.HandleChar(key.KeyChar))
+                                {
+                                    continue;
+                                }
 
-                            break;
+                                break;
+                        }
                     }
 
                     this.Apply();
@@ -370,24 +452,34 @@ Optionen:
 
             private bool HandleChar(char c)
             {
+                if (c >= '0' && c <= '9')
+                {
+                    this.SetDimmer(DimmerKeys[c - '0']);
+                    return true;
+                }
+
                 switch (c)
                 {
                     case ',': this.stepIndex = Math.Max(0, this.stepIndex - 1); break;
                     case '.': this.stepIndex = Math.Min(Steps.Length - 1, this.stepIndex + 1); break;
-                    case '+': this.dimmer += 16; this.blackout = false; break;
-                    case '-': this.dimmer -= 16; break;
-                    case '0': this.dimmer = 0; break;
-                    case '9': this.dimmer = 255; this.blackout = false; break;
-                    case 'c': this.color = Wrap(this.color + 1, MovingHead.Colors.Length); break;
-                    case 'C': this.color = Wrap(this.color - 1, MovingHead.Colors.Length); break;
-                    case 'g': this.gobo = Wrap(this.gobo + 1, MovingHead.Gobos.Length); break;
-                    case 'G': this.gobo = Wrap(this.gobo - 1, MovingHead.Gobos.Length); break;
-                    case 's':
-                    case 'S': this.strobe = Wrap(this.strobe + 1, MovingHead.Strobes.Length); break;
-                    case 'v':
-                    case 'V': this.speed = Wrap(this.speed + 1, MovingHead.Speeds.Length); break;
-                    case 'a':
-                    case 'A': this.auto = Wrap(this.auto + 1, MovingHead.AutoModes.Length); break;
+                    case '+': this.SetDimmer(this.Get(Param.Dimmer) + 16); break;
+                    case '-': this.SetDimmer(this.Get(Param.Dimmer) - 16); break;
+                    case 'c': this.Cycle(Param.Color, MovingHead.Colors, 1); break;
+                    case 'C': this.Cycle(Param.Color, MovingHead.Colors, -1); break;
+                    case 'z': this.randomColor.TempoIndex++; this.active = Param.Color; break;
+                    case 'Z': this.randomColor.TempoIndex--; this.active = Param.Color; break;
+                    case 'b':
+                    case 'B': this.ToggleRandomDimmer(); break;
+                    case 'g': this.Cycle(Param.Gobo, MovingHead.Gobos, 1); break;
+                    case 'G': this.Cycle(Param.Gobo, MovingHead.Gobos, -1); break;
+                    case 'x':
+                    case 'X': this.ToggleShake(); break;
+                    case 's': this.Cycle(Param.Strobe, MovingHead.Strobes, 1); break;
+                    case 'S': this.Cycle(Param.Strobe, MovingHead.Strobes, -1); break;
+                    case 'v': this.Cycle(Param.Speed, MovingHead.Speeds, 1); break;
+                    case 'V': this.Cycle(Param.Speed, MovingHead.Speeds, -1); break;
+                    case 'a': this.Cycle(Param.Auto, MovingHead.AutoModes, 1); break;
+                    case 'A': this.Cycle(Param.Auto, MovingHead.AutoModes, -1); break;
                     case 'k':
                     case 'K': this.SetRawChannel(); break;
                     case 'r':
@@ -401,19 +493,97 @@ Optionen:
                 return true;
             }
 
+            private byte Get(Param p)
+            {
+                return (byte)this.values[(int)p];
+            }
+
+            /// <summary>Setzt einen Wert und macht ihn zum gewaehlten (fuer Bild auf/ab).</summary>
+            private void Set(Param p, int value)
+            {
+                this.values[(int)p] = Clamp(value, 0, 255);
+                this.active = p;
+                if (p == Param.Color)
+                {
+                    // Farbe von Hand gewaehlt: Zufall aus (auch die Zufallshelligkeit).
+                    this.randomColor.TempoIndex = 0;
+                }
+                else if (p == Param.Dimmer)
+                {
+                    // Helligkeit von Hand gewaehlt: Zufallshelligkeit aus, Zufallsfarbe laeuft weiter.
+                    this.randomColor.RandomDimmer = false;
+                }
+            }
+
+            private void ToggleRandomDimmer()
+            {
+                bool on = !this.randomColor.RandomDimmer;
+                if (on && !this.randomColor.IsActive)
+                {
+                    this.randomColor.TempoIndex = 3; // mittel
+                }
+
+                this.randomColor.RandomDimmer = on;
+                this.active = Param.Dimmer;
+                if (on)
+                {
+                    this.blackout = false;
+                }
+            }
+
+            private void SetDimmer(int value)
+            {
+                this.Set(Param.Dimmer, value);
+                if (value > 0)
+                {
+                    this.blackout = false;
+                }
+            }
+
+            /// <summary>Zum naechsten/vorigen Bereich der Liste springen.</summary>
+            private void Cycle(Param p, NamedValue[] list, int direction)
+            {
+                int i = MovingHead.IndexOf(list, this.Get(p));
+                if (i < 0)
+                {
+                    // Wert ausserhalb aller Bereiche (z. B. Strobe 0..9): vorwaerts beim ersten anfangen.
+                    i = direction > 0 ? -1 : 0;
+                }
+
+                this.Set(p, list[Wrap(i + direction, list.Length)].Value);
+            }
+
+            private void Adjust(int delta)
+            {
+                if (this.active == Param.Dimmer)
+                {
+                    this.SetDimmer(this.Get(Param.Dimmer) + delta);
+                }
+                else
+                {
+                    this.Set(this.active, this.Get(this.active) + delta);
+                }
+            }
+
+            private void ToggleShake()
+            {
+                byte v = this.Get(Param.Gobo);
+                int gobo = MovingHead.GoboIndex(v);
+                this.Set(Param.Gobo, MovingHead.GoboValue(gobo < 0 ? 0 : gobo, !MovingHead.IsGoboShake(v)));
+            }
+
             private void Apply()
             {
                 this.pan = Clamp(this.pan, 0, 65535);
                 this.tilt = Clamp(this.tilt, 0, 65535);
-                this.dimmer = Clamp(this.dimmer, 0, 255);
 
                 this.head.SetPanTilt((ushort)this.pan, (ushort)this.tilt);
-                this.head.SetDimmer(this.blackout ? (byte)0 : (byte)this.dimmer);
-                this.head.SetColor(MovingHead.Colors[this.color].Value);
-                this.head.SetGobo(MovingHead.Gobos[this.gobo].Value);
-                this.head.SetStrobe(MovingHead.Strobes[this.strobe].Value);
-                this.head.SetSpeed(MovingHead.Speeds[this.speed].Value);
-                this.head.SetAutoMode(MovingHead.AutoModes[this.auto].Value);
+                this.head.SetDimmer(this.blackout ? (byte)0 : this.Get(Param.Dimmer));
+                this.head.SetColor(this.Get(Param.Color));
+                this.head.SetGobo(this.Get(Param.Gobo));
+                this.head.SetStrobe(this.Get(Param.Strobe));
+                this.head.SetSpeed(this.Get(Param.Speed));
+                this.head.SetAutoMode(this.Get(Param.Auto));
             }
 
             private void SetRawChannel()
@@ -432,14 +602,32 @@ Optionen:
                     && int.TryParse(parts[0], out ch) && ch >= 1 && ch <= DmxUniverse.ChannelCount
                     && int.TryParse(parts[1], out val) && val >= 0 && val <= 255)
                 {
-                    // Gilt bis zur naechsten Taste, die diesen Kanal ueber das Geraetemodell setzt.
                     this.dmx.Set(ch, (byte)val);
+                    this.TakeOver(ch, val);
                     Console.WriteLine("Kanal {0} = {1}", ch, val);
                 }
                 else
                 {
                     Console.WriteLine("Ungueltige Eingabe.");
                 }
+            }
+
+            /// <summary>Direkt gesetzten Kanal des Moving Heads in den Zustand uebernehmen.</summary>
+            private void TakeOver(int ch, int val)
+            {
+                MovingHead h = this.head;
+                if (ch == h.PanChannel) { this.pan = (val << 8) | (this.pan & 0xFF); }
+                else if (ch == h.PanFineChannel) { this.pan = (this.pan & 0xFF00) | val; }
+                else if (ch == h.TiltChannel) { this.tilt = (val << 8) | (this.tilt & 0xFF); }
+                else if (ch == h.TiltFineChannel) { this.tilt = (this.tilt & 0xFF00) | val; }
+                else if (ch == h.DimmerChannel) { this.SetDimmer(val); }
+                else if (ch == h.ColorChannel) { this.Set(Param.Color, val); }
+                else if (ch == h.GoboChannel) { this.Set(Param.Gobo, val); }
+                else if (ch == h.StrobeChannel) { this.Set(Param.Strobe, val); }
+                else if (ch == h.SpeedChannel) { this.Set(Param.Speed, val); }
+                else if (ch == h.AutoChannel) { this.Set(Param.Auto, val); }
+
+                // Reset-Kanal und fremde Kanaele bleiben, wie gesetzt.
             }
 
             private void Reset()
@@ -462,23 +650,51 @@ Optionen:
             private void PrintState()
             {
                 Console.WriteLine(
-                    "Pan {0,5} Tilt {1,5} Schritt {2,4} | Dimmer {3,3}{4} | {5} | {6} | Strobe {7} | Speed {8} | Modus {9}",
+                    "Pan {0,5} Tilt {1,5} Schritt {2,4}{3}   Bild auf/ab: {4}",
                     this.pan,
                     this.tilt,
                     Steps[this.stepIndex],
-                    this.dimmer,
-                    this.blackout ? " (Blackout)" : string.Empty,
-                    MovingHead.Colors[this.color].Name,
-                    MovingHead.Gobos[this.gobo].Name,
-                    MovingHead.Strobes[this.strobe].Name,
-                    MovingHead.Speeds[this.speed].Name,
-                    MovingHead.AutoModes[this.auto].Name);
+                    this.blackout ? "   BLACKOUT" : string.Empty,
+                    ParamNames[(int)this.active]);
+                Console.WriteLine(
+                    "  {0} | {1} | {2} | {3} | {4} | {5}",
+                    this.Show(Param.Dimmer, this.DescribeDimmer()),
+                    this.Show(Param.Color, this.DescribeColor()),
+                    this.Show(Param.Gobo, MovingHead.DescribeGobo(this.Get(Param.Gobo))),
+                    this.Show(Param.Strobe, MovingHead.DescribeStrobe(this.Get(Param.Strobe))),
+                    this.Show(Param.Speed, MovingHead.DescribeSpeed(this.Get(Param.Speed))),
+                    this.Show(Param.Auto, MovingHead.DescribeAutoMode(this.Get(Param.Auto))));
                 Console.WriteLine(
                     "  DMX {0}..{1}: {2}   [{3}]",
                     this.head.Address,
                     this.head.Address + this.head.ChannelCount - 1,
                     string.Join(" ", this.head.ReadRawValues().Select(v => v.ToString().PadLeft(3)).ToArray()),
                     this.dmx.Status);
+            }
+
+            private string DescribeDimmer()
+            {
+                string level = MovingHead.DescribeDimmer(this.Get(Param.Dimmer));
+                return this.randomColor.RandomDimmer ? "Zufall, " + level : level;
+            }
+
+            private string DescribeColor()
+            {
+                string name = MovingHead.DescribeColor(this.Get(Param.Color));
+                return this.randomColor.IsActive
+                    ? string.Format("Zufall {0}, {1}", this.randomColor.TempoName, name)
+                    : name;
+            }
+
+            /// <summary>"Gobo: Gobo 3 (28)", der gewaehlte Wert mit Stern.</summary>
+            private string Show(Param p, string description)
+            {
+                return string.Format(
+                    "{0}{1}: {2} ({3})",
+                    p == this.active ? "*" : string.Empty,
+                    ParamNames[(int)p],
+                    description,
+                    this.Get(p));
             }
 
             private static int Wrap(int value, int count)

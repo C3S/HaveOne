@@ -8,17 +8,48 @@ namespace HaveOne.Dmx
         ElevenChannel = 11,
     }
 
+    /// <summary>
+    /// Ein benannter Wertebereich eines Kanals (Min..Max) mit dem Wert, der fuer
+    /// diese Funktion gesendet wird.
+    /// </summary>
     public sealed class NamedValue
     {
         public NamedValue(string name, byte value)
+            : this(name, value, value, value)
         {
+        }
+
+        /// <summary>Bereich Min..Max, gesendet wird die Mitte.</summary>
+        public NamedValue(string name, byte min, byte max)
+            : this(name, min, max, (byte)((min + max + 1) / 2))
+        {
+        }
+
+        public NamedValue(string name, byte min, byte max, byte value)
+        {
+            if (min > max || value < min || value > max)
+            {
+                throw new ArgumentOutOfRangeException("value", value, "Wert liegt nicht im Bereich " + min + ".." + max + ".");
+            }
+
             this.Name = name;
+            this.Min = min;
+            this.Max = max;
             this.Value = value;
         }
 
         public string Name { get; private set; }
 
+        public byte Min { get; private set; }
+
+        public byte Max { get; private set; }
+
         public byte Value { get; private set; }
+
+        public bool Contains(byte value)
+        {
+            return value >= this.Min && value <= this.Max;
+        }
     }
 
     /// <summary>
@@ -54,78 +85,178 @@ namespace HaveOne.Dmx
         /// <summary>Reset 250..255 (einige Sekunden halten).</summary>
         public const byte ResetValue = 255;
 
-        /// <summary>Farbrad, jeweils Mitte des Wertebereichs.</summary>
+        /// <summary>Farbrad: 10er-Bereiche, 140..255 Farbwechsel automatisch.</summary>
         public static readonly NamedValue[] Colors =
         {
-            new NamedValue("Weiss", 5),
-            new NamedValue("Rot", 15),
-            new NamedValue("Gruen", 25),
-            new NamedValue("Blau", 35),
-            new NamedValue("Gelb", 45),
-            new NamedValue("Orange", 55),
-            new NamedValue("Hellblau", 65),
-            new NamedValue("Pink", 75),
-            new NamedValue("Hellblau+Pink", 85),
-            new NamedValue("Orange+Hellblau", 95),
-            new NamedValue("Gelb+Orange", 105),
-            new NamedValue("Blau+Gelb", 115),
-            new NamedValue("Gruen+Blau", 125),
-            new NamedValue("Rot+Gruen", 135),
-            new NamedValue("Farbwechsel auto", 200),
+            new NamedValue("Weiss", 0, 9),
+            new NamedValue("Rot", 10, 19),
+            new NamedValue("Gruen", 20, 29),
+            new NamedValue("Blau", 30, 39),
+            new NamedValue("Gelb", 40, 49),
+            new NamedValue("Orange", 50, 59),
+            new NamedValue("Hellblau", 60, 69),
+            new NamedValue("Pink", 70, 79),
+            new NamedValue("Hellblau+Pink", 80, 89),
+            new NamedValue("Orange+Hellblau", 90, 99),
+            new NamedValue("Gelb+Orange", 100, 109),
+            new NamedValue("Blau+Gelb", 110, 119),
+            new NamedValue("Gruen+Blau", 120, 129),
+            new NamedValue("Rot+Gruen", 130, 139),
+            new NamedValue("Farbwechsel auto", 140, 255, 200),
         };
 
-        /// <summary>Gobo-Rad, jeweils Mitte des Wertebereichs.</summary>
+        /// <summary>Anzahl der Gobos ohne "offen".</summary>
+        public const int GoboCount = 7;
+
+        /// <summary>Erster Wert des Shake-Bereichs auf dem Gobo-Kanal.</summary>
+        public const byte GoboShakeOffset = 64;
+
+        /// <summary>Erster Wert des Bereichs "Gobowechsel automatisch".</summary>
+        public const byte GoboAutoMin = 128;
+
+        /// <summary>Gobo-Rad: 8er-Bereiche, 64..127 dasselbe mit Shake, 128..255 Gobowechsel automatisch.</summary>
         public static readonly NamedValue[] Gobos =
         {
-            new NamedValue("offen", 3),
-            new NamedValue("Gobo 1", 11),
-            new NamedValue("Gobo 2", 19),
-            new NamedValue("Gobo 3", 27),
-            new NamedValue("Gobo 4", 35),
-            new NamedValue("Gobo 5", 43),
-            new NamedValue("Gobo 6", 51),
-            new NamedValue("Gobo 7", 59),
-            new NamedValue("offen Shake", 67),
-            new NamedValue("Gobo 1 Shake", 75),
-            new NamedValue("Gobo 2 Shake", 83),
-            new NamedValue("Gobo 3 Shake", 91),
-            new NamedValue("Gobo 4 Shake", 99),
-            new NamedValue("Gobo 5 Shake", 107),
-            new NamedValue("Gobo 6 Shake", 115),
-            new NamedValue("Gobo 7 Shake", 123),
-            new NamedValue("Gobowechsel auto", 190),
+            new NamedValue("offen", 0, 7),
+            new NamedValue("Gobo 1", 8, 15),
+            new NamedValue("Gobo 2", 16, 23),
+            new NamedValue("Gobo 3", 24, 31),
+            new NamedValue("Gobo 4", 32, 39),
+            new NamedValue("Gobo 5", 40, 47),
+            new NamedValue("Gobo 6", 48, 55),
+            new NamedValue("Gobo 7", 56, 63),
+            new NamedValue("offen Shake", 64, 71),
+            new NamedValue("Gobo 1 Shake", 72, 79),
+            new NamedValue("Gobo 2 Shake", 80, 87),
+            new NamedValue("Gobo 3 Shake", 88, 95),
+            new NamedValue("Gobo 4 Shake", 96, 103),
+            new NamedValue("Gobo 5 Shake", 104, 111),
+            new NamedValue("Gobo 6 Shake", 112, 119),
+            new NamedValue("Gobo 7 Shake", 120, 127),
+            new NamedValue("Gobowechsel auto", 128, 255, 190),
         };
 
-        /// <summary>Strobe: 10..249 langsam..schnell, 250..255 aus.</summary>
+        /// <summary>
+        /// Strobe: 0..9 ohne Funktion, 10..249 langsam..schnell, 250..255 aus (Licht an).
+        /// Die Aufteilung in langsam/mittel/schnell ist nur fuer die Anzeige.
+        /// </summary>
         public static readonly NamedValue[] Strobes =
         {
-            new NamedValue("aus (Licht an)", StrobeOpen),
-            new NamedValue("langsam", 20),
-            new NamedValue("mittel", 130),
-            new NamedValue("schnell", 240),
+            new NamedValue("aus (Licht an)", 250, 255, StrobeOpen),
+            new NamedValue("langsam", 10, 89, 20),
+            new NamedValue("mittel", 90, 169, 130),
+            new NamedValue("schnell", 170, 249, 240),
         };
 
-        /// <summary>Pan/Tilt-Speed: 0 = schnell, 255 = langsam.</summary>
+        /// <summary>Pan/Tilt-Speed: 0 = schnell, 255 = langsam. Bereiche nur fuer die Anzeige.</summary>
         public static readonly NamedValue[] Speeds =
         {
-            new NamedValue("schnell", 0),
-            new NamedValue("mittel", 100),
-            new NamedValue("langsam", 200),
-            new NamedValue("sehr langsam", 255),
+            new NamedValue("schnell", 0, 49, 0),
+            new NamedValue("mittel", 50, 149, 100),
+            new NamedValue("langsam", 150, 229, 200),
+            new NamedValue("sehr langsam", 230, 255, 255),
         };
 
+        /// <summary>
+        /// Auto/Sound: 0..59 DMX, 60..159 Auto 3..0, 160..255 Sound 3..0.
+        /// Die Grenzen innerhalb von Auto und Sound sind gleichmaessig angenommen.
+        /// </summary>
         public static readonly NamedValue[] AutoModes =
         {
-            new NamedValue("DMX", AutoModeDmx),
-            new NamedValue("Auto 0", 147),
-            new NamedValue("Auto 1", 122),
-            new NamedValue("Auto 2", 97),
-            new NamedValue("Auto 3", 72),
-            new NamedValue("Sound 0", 244),
-            new NamedValue("Sound 1", 222),
-            new NamedValue("Sound 2", 197),
-            new NamedValue("Sound 3", 172),
+            new NamedValue("DMX", 0, 59, AutoModeDmx),
+            new NamedValue("Auto 0", 135, 159, 147),
+            new NamedValue("Auto 1", 110, 134, 122),
+            new NamedValue("Auto 2", 85, 109, 97),
+            new NamedValue("Auto 3", 60, 84, 72),
+            new NamedValue("Sound 0", 232, 255, 244),
+            new NamedValue("Sound 1", 208, 231, 222),
+            new NamedValue("Sound 2", 184, 207, 197),
+            new NamedValue("Sound 3", 160, 183, 172),
         };
+
+        /// <summary>Index des Bereichs, der <paramref name="value"/> enthaelt, sonst -1.</summary>
+        public static int IndexOf(NamedValue[] list, byte value)
+        {
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list[i].Contains(value))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        public static string DescribeColor(byte value)
+        {
+            return Colors[IndexOf(Colors, value)].Name;
+        }
+
+        public static string DescribeGobo(byte value)
+        {
+            return Gobos[IndexOf(Gobos, value)].Name;
+        }
+
+        public static string DescribeStrobe(byte value)
+        {
+            if (value < 10)
+            {
+                return "ohne Funktion";
+            }
+
+            int i = IndexOf(Strobes, value);
+            if (Strobes[i].Value == StrobeOpen)
+            {
+                return Strobes[i].Name;
+            }
+
+            // 10 = langsamste, 249 = schnellste Stufe.
+            return string.Format("{0} {1}%", Strobes[i].Name, (value - 10) * 100 / 239);
+        }
+
+        public static string DescribeDimmer(byte value)
+        {
+            if (value < 10)
+            {
+                return "aus";
+            }
+
+            // 10 = schwaechstes Licht, 255 = voll.
+            return string.Format("{0:0.0}%", (value - 9) * 100.0 / 246);
+        }
+
+        public static string DescribeSpeed(byte value)
+        {
+            return Speeds[IndexOf(Speeds, value)].Name;
+        }
+
+        public static string DescribeAutoMode(byte value)
+        {
+            return AutoModes[IndexOf(AutoModes, value)].Name;
+        }
+
+        /// <summary>Wert fuer Gobo <paramref name="gobo"/> (0 = offen, 1..7), wahlweise mit Shake.</summary>
+        public static byte GoboValue(int gobo, bool shake)
+        {
+            if (gobo < 0 || gobo > GoboCount)
+            {
+                throw new ArgumentOutOfRangeException("gobo", gobo, "Gobo muss zwischen 0 (offen) und 7 liegen.");
+            }
+
+            return Gobos[gobo + (shake ? GoboCount + 1 : 0)].Value;
+        }
+
+        /// <summary>Gobo-Nummer (0 = offen, 1..7) eines Kanalwerts, -1 bei Gobowechsel auto.</summary>
+        public static int GoboIndex(byte value)
+        {
+            return value >= GoboAutoMin ? -1 : (value % GoboShakeOffset) / 8;
+        }
+
+        public static bool IsGoboShake(byte value)
+        {
+            return value >= GoboShakeOffset && value < GoboAutoMin;
+        }
 
         private readonly IDmxOutput dmx;
 
@@ -219,6 +350,12 @@ namespace HaveOne.Dmx
         public void SetGobo(byte value)
         {
             this.dmx.Set(this.GoboChannel, value);
+        }
+
+        /// <summary>Gobo 0 (offen) bis 7, wahlweise mit Shake.</summary>
+        public void SetGobo(int gobo, bool shake)
+        {
+            this.SetGobo(GoboValue(gobo, shake));
         }
 
         public void SetStrobe(byte value)

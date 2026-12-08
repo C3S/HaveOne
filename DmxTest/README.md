@@ -14,7 +14,7 @@ DmxTest\bin\Debug\net48\DmxTest.exe -list
 DmxTest\bin\Debug\net48\DmxTest.exe -port COM7 -probe -address 1 -mode 11
 ```
 
-Alternativ `DmxTest.csproj` in Visual Studio öffnen. `DmxTest.exe -help` zeigt alle Optionen und Tasten.
+Alternativ `DmxTest.csproj` in Visual Studio öffnen. `DmxTest.exe -help` zeigt alle Optionen und Tasten; die Tastenbelegung steht auch beim Start und mit `?` jederzeit im Fenster.
 
 ## Moving Head (YoKen 60 W Spot): Kanalbelegung
 
