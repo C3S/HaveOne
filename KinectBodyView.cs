@@ -16,6 +16,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using System.Windows;
     using System.Windows.Media;
     using System.Windows.Media.Imaging;
+    using System.Xml.Linq;
 
     /// <summary>
     /// Visualizes the Kinect Body stream for display in the UI
@@ -26,7 +27,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary>
         /// Radius of drawn hand circles
         /// </summary>
-        private const double HandSize = 30;
+        private const double HandSize = 16;
 
         /// <summary>
         /// Thickness of drawn joint lines
@@ -43,20 +44,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private const float InferredZPositionClamp = 0.1f;
 
-        /// <summary>
-        /// Brush used for drawing hands that are currently tracked as closed
-        /// </summary>
-        private readonly Brush handClosedBrush = new SolidColorBrush(Color.FromArgb(128, 255, 0, 0));
 
-        /// <summary>
-        /// Brush used for drawing hands that are currently tracked as opened
-        /// </summary>
-        private readonly Brush handOpenBrush = new SolidColorBrush(Color.FromArgb(128, 0, 255, 0));
 
-        /// <summary>
-        /// Brush used for drawing hands that are currently tracked as in lasso (pointer) position
-        /// </summary>
-        private readonly Brush handLassoBrush = new SolidColorBrush(Color.FromArgb(128, 0, 0, 255));
 
 
         /// <summary>
@@ -92,7 +81,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary>
         /// List of colors for each body tracked
         /// </summary>
-        private List<Pen> bodyColors;
+        private List<Color> bodyColors;
 
         /// <summary>
         /// Initializes a new instance of the KinectBodyView class
@@ -153,15 +142,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.bones.Add(new Tuple<JointType, JointType>(JointType.AnkleLeft, JointType.FootLeft));
 
             // populate body colors, one for each BodyIndex
-            this.bodyColors = new List<Pen>();
+            this.bodyColors = new List<Color>(Neon.BodyColors);
 
-            this.bodyColors.Add(new Pen(Brushes.Red, 6));
-            this.bodyColors.Add(new Pen(Brushes.Orange, 6));
-            this.bodyColors.Add(new Pen(Brushes.Green, 6));
-            this.bodyColors.Add(new Pen(Brushes.Blue, 6));
-            this.bodyColors.Add(new Pen(Brushes.Indigo, 6));
-            this.bodyColors.Add(new Pen(Brushes.Violet, 6));
-
+            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.displayWidth, this.displayHeight);
             this.OpenGrabLog();
 
             // Create the drawing group we'll use for drawing
@@ -183,42 +166,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Private class to hold information about each Habitat Assembly
+        /// Phase 1: team selection (owns the assemblies and their logos)
         /// </summary>
-        private class HabitatAssembly
-        {
-            public string name;
-            public BitmapImage logo;
-            public Point position;
-            public HandGrab grabbedBy = null;
-            public HabitatAssembly(string name, BitmapImage logo, Point position)
-            {
-                this.name = name;
-                this.logo = logo;
-                this.position = position;
-            }
-        };
+        private TeamSelectionPhase phase;
 
         /// <summary>
-        /// Holds a list of HabitatAssembly objects, each initialized with a name, logo image, and position. 
+        /// Time of the previous body frame, for the phase's frame time
         /// </summary>
-        private readonly List<HabitatAssembly> assemblies = new List<HabitatAssembly>
-        {
-            new HabitatAssembly("Cultural Commons Collecting Society",
-                                new BitmapImage(new Uri("pack://application:,,,/Images/c3s-logo.png")),
-                                new Point(110, 110)
-                               ),
-            new HabitatAssembly("Forum InformatikerInnen für Frieden und gesellschaftliche Verantwortung", 
-                                new BitmapImage(new Uri("pack://application:,,,/Images/fiff-logo.png")),
-                                new Point(220, 110)
-                               ),
-            new HabitatAssembly("Freifunk", 
-                                new BitmapImage(new Uri("pack://application:,,,/Images/freifunk-logo.png")),
-                                new Point(330, 110)
-                               )
-        };
+        private long lastFrameMs = -1;
 
-        private const int logoSize = 50;
+        /// <summary>
+        /// Catch radius around a logo's edge for starting a grab
+        /// </summary>
+        private const double GrabTolerance = 6;
 
         // ---------------------------------------------------------------------
         // Grab inertia. The Kinect often reports Unknown (low confidence) for a
@@ -251,19 +211,6 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private const long CatchUpGapMs = 50;
 
-        /// <summary>
-        /// Grab state of one hand of one body
-        /// </summary>
-        private class HandGrab
-        {
-            public ulong trackingId;
-            public bool leftHand;
-            public HabitatAssembly target = null;
-            public Vector offset;                 // hand position minus logo position at grab start
-            public long lastClosedMs;
-            public int releaseCount = 0;
-            public bool catchingUp = false;       // logo is gliding back to the hand after a drop-out
-        }
 
         /// <summary>
         /// Grab state per (TrackingId, left hand?)
@@ -303,64 +250,99 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Draws logos, skeletons and hands for one body frame and updates the grabs
+        /// Updates hands, grabs and the phase for one body frame, then draws the scene:
+        /// phase (areas, info, logos) first, skeletons and hands on top
         /// </summary>
         private void DrawBodyFrame(Body[] bodies)
         {
+            long now = this.clock.ElapsedMilliseconds;
+            double dt = this.lastFrameMs < 0 ? 0 : (now - this.lastFrameMs) / 1000.0;
+            this.lastFrameMs = now;
+
+            // --- update ---
+            var tracked = new List<Tuple<Body, Dictionary<JointType, Point>>>();
+            var bodyInfo = new List<Tuple<ulong, double, Color>>();
+            for (int i = 0; i < bodies.Length; i++)
             {
-                using (DrawingContext dc = this.drawingGroup.Open())
-                {
-                    // Draw a transparent background to set the render size
-                    dc.DrawRectangle(Brushes.Black, null, new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
+                Body body = bodies[i];
+                if (!body.IsTracked)
+                    continue;
 
-                    // Draw logos
-                    foreach (var assembly in assemblies)
-                        dc.DrawImage(assembly.logo, new Rect(assembly.position.X, assembly.position.Y, logoSize, logoSize));
-
-                    int penIndex = 0;
-                    foreach (Body body in bodies)
-                    {
-                        Pen drawPen = this.bodyColors[penIndex++];
-
-                        if (body.IsTracked)
-                        {
-                            this.DrawClippedEdges(body, dc);
-
-                            IReadOnlyDictionary<JointType, Joint> joints = body.Joints;
-
-                            // convert the joint points to depth (display) space
-                            Dictionary<JointType, Point> jointPoints = new Dictionary<JointType, Point>();
-
-                            foreach (JointType jointType in joints.Keys)
-                            {
-                                // sometimes the depth(Z) of an inferred joint may show as negative
-                                // clamp down to 0.1f to prevent coordinatemapper from returning (-Infinity, -Infinity)
-                                CameraSpacePoint position = joints[jointType].Position;
-                                if (position.Z < 0)
-                                {
-                                    position.Z = InferredZPositionClamp;
-                                }
-
-                                DepthSpacePoint depthSpacePoint = this.coordinateMapper.MapCameraPointToDepthSpace(position);
-                                jointPoints[jointType] = new Point(depthSpacePoint.X, depthSpacePoint.Y);
-                            }
-
-                            this.DrawBody(joints, jointPoints, dc, drawPen);
-
-                            this.DrawHand(body, body.HandLeftState, body.HandLeftConfidence, true, jointPoints[JointType.HandLeft], dc);
-                            this.LogHand(body, true, jointPoints[JointType.HandLeft]);
-                            this.DrawHand(body, body.HandRightState, body.HandRightConfidence, false, jointPoints[JointType.HandRight], dc);
-                            this.LogHand(body, false, jointPoints[JointType.HandRight]);
-                        }
-                    }
-
-                    this.ReleaseTimedOutGrabs();
-                    this.SeparateLogos();
-
-                    // prevent drawing outside of our render area
-                    this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
-                }
+                Dictionary<JointType, Point> jointPoints = this.MapJoints(body);
+                tracked.Add(Tuple.Create(body, jointPoints));
+                bodyInfo.Add(Tuple.Create(body.TrackingId, jointPoints[JointType.SpineMid].X, this.bodyColors[i]));
             }
+
+            // who is player 1 / 2 (fixed per TrackingId); only players can grab logos
+            this.phase.UpdatePlayers(now, bodyInfo);
+
+            foreach (var t in tracked)
+            {
+                Body body = t.Item1;
+                bool isPlayer = this.phase.PlayerOf(body.TrackingId) >= 0;
+                this.UpdateHand(body, body.HandLeftState, body.HandLeftConfidence, true, t.Item2[JointType.HandLeft], isPlayer, now);
+                this.LogHand(body, true, t.Item2[JointType.HandLeft]);
+                this.UpdateHand(body, body.HandRightState, body.HandRightConfidence, false, t.Item2[JointType.HandRight], isPlayer, now);
+                this.LogHand(body, false, t.Item2[JointType.HandRight]);
+            }
+
+            this.ReleaseTimedOutGrabs(now);
+            this.phase.Update(now, dt);
+            this.DropUngrabbable();
+
+            // --- draw ---
+            using (DrawingContext dc = this.drawingGroup.Open())
+            {
+                // Draw a background to set the render size
+                dc.DrawRectangle(Brushes.Black, null, new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
+
+                this.phase.Draw(dc, now);
+
+                // spectators first, as dim grey wire frames without hand symbols; players on top in their color
+                foreach (var t in tracked)
+                {
+                    if (this.phase.PlayerOf(t.Item1.TrackingId) < 0)
+                        this.DrawBody(t.Item1.Joints, t.Item2, dc, Neon.WithAlpha(Neon.Idle, 140));
+                }
+
+                foreach (var t in tracked)
+                {
+                    int player = this.phase.PlayerOf(t.Item1.TrackingId);
+                    if (player < 0)
+                        continue;
+                    Color color = this.phase.PlayerColor(player);
+                    this.DrawClippedEdges(t.Item1, dc);
+                    this.DrawBody(t.Item1.Joints, t.Item2, dc, color);
+                    this.DrawHand(t.Item1, t.Item1.HandLeftState, true, t.Item2[JointType.HandLeft], color, dc);
+                    this.DrawHand(t.Item1, t.Item1.HandRightState, false, t.Item2[JointType.HandRight], color, dc);
+                }
+
+                // prevent drawing outside of our render area
+                this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
+            }
+        }
+
+        /// <summary>
+        /// Converts the joint positions of a body to depth (display) space
+        /// </summary>
+        private Dictionary<JointType, Point> MapJoints(Body body)
+        {
+            var jointPoints = new Dictionary<JointType, Point>();
+            foreach (var entry in body.Joints)
+            {
+                // sometimes the depth(Z) of an inferred joint may show as negative
+                // clamp down to 0.1f to prevent coordinatemapper from returning (-Infinity, -Infinity)
+                CameraSpacePoint position = entry.Value.Position;
+                if (position.Z < 0)
+                {
+                    position.Z = InferredZPositionClamp;
+                }
+
+                DepthSpacePoint depthSpacePoint = this.coordinateMapper.MapCameraPointToDepthSpace(position);
+                jointPoints[entry.Key] = new Point(depthSpacePoint.X, depthSpacePoint.Y);
+            }
+
+            return jointPoints;
         }
 
         /// <summary>
@@ -370,20 +352,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="jointPoints">translated positions of joints to draw</param>
         /// <param name="drawingContext">drawing context to draw to</param>
         /// <param name="drawingPen">specifies color to draw a specific body</param>
-        private void DrawBody(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, DrawingContext drawingContext, Pen drawingPen)
+        private void DrawBody(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, DrawingContext drawingContext, Color color)
         {
             // Draw the bones
             foreach (var bone in this.bones)
             {
                 if (bone.Item1 != JointType.Head && bone.Item2 != JointType.Head)
-                    this.DrawBone(joints, jointPoints, bone.Item1, bone.Item2, drawingContext, drawingPen);
+                    this.DrawBone(joints, jointPoints, bone.Item1, bone.Item2, drawingContext, color);
                 else if (joints[JointType.Head].TrackingState == TrackingState.Tracked
                       && joints[JointType.Neck].TrackingState == TrackingState.Tracked)
                 {
                     // Draw head
                     int headSize = (int)Math.Sqrt(Math.Pow(jointPoints[JointType.Head].X - jointPoints[JointType.Neck].X, 2)
                                                 + Math.Pow(jointPoints[JointType.Head].Y - jointPoints[JointType.Neck].Y, 2));
-                    drawingContext.DrawEllipse(null, drawingPen, jointPoints[JointType.Head], headSize, headSize);
+                    Neon.Circle(drawingContext, jointPoints[JointType.Head], headSize, color, 1.8);
                 }
             }
  
@@ -391,7 +373,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             foreach (JointType jointType in joints.Keys)
             {
                 if (jointType != JointType.Head && joints[jointType].TrackingState == TrackingState.Tracked)
-                    drawingContext.DrawEllipse(drawingPen.Brush, null, jointPoints[jointType], JointThickness, JointThickness);
+                    drawingContext.DrawEllipse(Neon.Brush(color), null, jointPoints[jointType], JointThickness, JointThickness);
             }
         }
 
@@ -404,7 +386,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="jointType1">second joint of bone to draw</param>
         /// <param name="drawingContext">drawing context to draw to</param>
         /// /// <param name="drawingPen">specifies color to draw a specific bone</param>
-        private void DrawBone(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, JointType jointType0, JointType jointType1, DrawingContext drawingContext, Pen drawingPen)
+        private void DrawBone(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, JointType jointType0, JointType jointType1, DrawingContext drawingContext, Color color)
         {
             Joint joint0 = joints[jointType0];
             Joint joint1 = joints[jointType1];
@@ -417,14 +399,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return;
             }
 
-            drawingContext.DrawLine(drawingPen, jointPoints[jointType0], jointPoints[jointType1]);
+            Neon.Line(drawingContext, jointPoints[jointType0], jointPoints[jointType1], color, 1.8);
         }
 
         /// <summary>
-        /// Updates the grab state of one hand and draws the hand symbol:
-        /// red circle = closed or holding a logo, blue circle = open/lasso.
+        /// Updates the grab state of one hand.
         ///
-        /// Grab start: hand Closed (high confidence) within the catch radius of a free logo.
+        /// Grab start: hand Closed (high confidence) near a logo the phase lets go of.
         /// While holding: the logo follows the hand with a fixed offset in Closed frames
         /// (no distance check). In Unknown/NotTracked frames the grab is kept, but the logo
         /// stays where it was at the last Closed frame, so it does not stick to an opening
@@ -433,71 +414,85 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// for ReleaseTimeoutMs (see ReleaseTimedOutGrabs). The logo then stays at its
         /// position from the last Closed frame.
         /// </summary>
-        private void DrawHand(Body body, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, DrawingContext drawingContext)
+        private void UpdateHand(Body body, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, bool isPlayer, long now)
         {
-            bool validPosition = !double.IsNaN(handPosition.X) && !double.IsNaN(handPosition.Y)
-                              && !double.IsInfinity(handPosition.X) && !double.IsInfinity(handPosition.Y);
-            if (!validPosition)
+            if (!IsValid(handPosition))
                 return;
 
             var key = Tuple.Create(body.TrackingId, leftHand);
             HandGrab grab;
             if (!this.handGrabs.TryGetValue(key, out grab))
             {
-                grab = new HandGrab { trackingId = body.TrackingId, leftHand = leftHand };
+                grab = new HandGrab { TrackingId = body.TrackingId, LeftHand = leftHand };
                 this.handGrabs[key] = grab;
             }
 
-            long now = this.clock.ElapsedMilliseconds;
             bool closed = handState == HandState.Closed;
             bool open = handState == HandState.Open || handState == HandState.Lasso;
 
-            if (grab.target != null)
+            grab.LastSeenMs = now;
+            if (grab.Target == null)
+            {
+                if (closed)
+                    grab.LastClosedMs = now;
+                if (grab.MustOpen && (open || now - grab.LastClosedMs > ReleaseTimeoutMs))
+                    grab.MustOpen = false;
+            }
+
+            // only the two players interact; a body that is no longer a player lets go
+            if (!isPlayer)
+            {
+                if (grab.Target != null)
+                    this.Release(grab, now);
+                return;
+            }
+
+            if (grab.Target != null)
             {
                 if (closed)
                 {
-                    Point goal = handPosition - grab.offset;
-                    if (now - grab.lastClosedMs > CatchUpGapMs)
-                        grab.catchingUp = true;
+                    Point goal = handPosition - grab.Offset;
+                    if (now - grab.LastClosedMs > CatchUpGapMs)
+                        grab.CatchingUp = true;
 
-                    if (grab.catchingUp)
+                    if (grab.CatchingUp)
                     {
-                        Vector rest = goal - grab.target.position;
+                        Vector rest = goal - grab.Target.Center;
                         if (rest.Length < 1.0)
                         {
-                            grab.target.position = goal;
-                            grab.catchingUp = false;
+                            grab.Target.Center = goal;
+                            grab.CatchingUp = false;
                         }
                         else
                         {
-                            grab.target.position += rest * CatchUpFactor;
+                            grab.Target.Center += rest * CatchUpFactor;
                         }
                     }
                     else
                     {
-                        grab.target.position = goal;
+                        grab.Target.Center = goal;
                     }
 
-                    grab.lastClosedMs = now;
-                    grab.releaseCount = 0;
+                    grab.LastClosedMs = now;
+                    grab.ReleaseCount = 0;
                 }
                 else if (open)
                 {
-                    if (++grab.releaseCount >= ReleaseFrames)
-                        this.Release(grab);
+                    if (++grab.ReleaseCount >= ReleaseFrames)
+                        this.Release(grab, now);
                 }
                 // Unknown / NotTracked: no information, keep holding but leave the logo where it is
             }
-            else if (closed && confidence == TrackingConfidence.High)
+            else if (closed && confidence == TrackingConfidence.High && !grab.MustOpen)
             {
                 HabitatAssembly nearest = null;
-                double nearestDist = logoSize / 2;
-                foreach (var assembly in this.assemblies)
+                double nearestDist = double.MaxValue;
+                foreach (var assembly in this.phase.Assemblies)
                 {
-                    if (assembly.grabbedBy != null)
+                    if (assembly.GrabbedBy != null || !this.phase.CanGrab(assembly))
                         continue;
-                    double dist = (Point.Add(assembly.position, new Vector(logoSize / 2, logoSize / 2)) - handPosition).Length;
-                    if (dist < nearestDist)
+                    double dist = (assembly.Center - handPosition).Length;
+                    if (dist < assembly.Size / 2 + GrabTolerance && dist < nearestDist)
                     {
                         nearest = assembly;
                         nearestDist = dist;
@@ -506,105 +501,94 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 if (nearest != null)
                 {
-                    grab.target = nearest;
-                    grab.offset = handPosition - nearest.position;
-                    grab.lastClosedMs = now;
-                    grab.releaseCount = 0;
-                    grab.catchingUp = false;
-                    nearest.grabbedBy = grab;
+                    grab.Target = nearest;
+                    grab.Offset = handPosition - nearest.Center;
+                    grab.LastClosedMs = now;
+                    grab.ReleaseCount = 0;
+                    grab.CatchingUp = false;
+                    nearest.GrabbedBy = grab;
                 }
             }
+        }
 
-            if (grab.target != null || closed)
-                drawingContext.DrawEllipse(this.handClosedBrush, null, handPosition, HandSize, HandSize);
+        /// <summary>
+        /// Draws the hand symbol: red circle = closed or holding a logo, blue circle = open/lasso
+        /// </summary>
+        private void DrawHand(Body body, HandState handState, bool leftHand, Point handPosition, Color color, DrawingContext drawingContext)
+        {
+            if (!IsValid(handPosition))
+                return;
+
+            HandGrab grab;
+            bool holding = this.handGrabs.TryGetValue(Tuple.Create(body.TrackingId, leftHand), out grab) && grab.Target != null;
+
+            // vector style: closed or holding = small bright ring with a filled core ("gripping"),
+            // open = wide thin ring
+            if (holding || handState == HandState.Closed)
+            {
+                Neon.Circle(drawingContext, handPosition, HandSize * 0.6, color, 2);
+                drawingContext.DrawEllipse(Neon.Brush(color, 160), null, handPosition, HandSize * 0.3, HandSize * 0.3);
+            }
             else if (handState == HandState.Open || handState == HandState.Lasso)
-                drawingContext.DrawEllipse(this.handLassoBrush, null, handPosition, HandSize, HandSize);
-        }
-
-        /// <summary>
-        /// Releases a grab; the logo stays where it is (it has not followed the hand
-        /// since the last Closed frame)
-        /// </summary>
-        private void Release(HandGrab grab)
-        {
-            if (grab.target != null)
             {
-                grab.target.grabbedBy = null;
-                grab.target = null;
+                Neon.Circle(drawingContext, handPosition, HandSize, color, 0.8);
             }
-            grab.releaseCount = 0;
-            grab.catchingUp = false;
+        }
+
+        private static bool IsValid(Point p)
+        {
+            return !double.IsNaN(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.X) && !double.IsInfinity(p.Y);
         }
 
         /// <summary>
-        /// Pushes overlapping logos apart, so they repel each other instead of being
-        /// stacked: logos held by a hand stay put and push free ones away; two held
-        /// logos (or two free ones) give way by half each. Logos are treated as circles
-        /// of diameter logoSize and kept inside the display area.
+        /// Releases a grab and tells the phase; the logo stays where it is (it has not
+        /// followed the hand since the last Closed frame)
         /// </summary>
-        private void SeparateLogos()
+        private void Release(HandGrab grab, long now)
         {
-            // a few passes, so chains of logos (A pushes B pushes C) settle as well
-            for (int pass = 0; pass < 4; pass++)
+            HabitatAssembly target = grab.Target;
+            if (target != null)
             {
-                bool moved = false;
-                for (int i = 0; i < this.assemblies.Count; i++)
+                target.GrabbedBy = null;
+                grab.Target = null;
+                this.phase.OnReleased(target, now);
+            }
+
+            grab.ReleaseCount = 0;
+            grab.CatchingUp = false;
+        }
+
+        /// <summary>
+        /// Lets go of logos the phase does not allow to be held any more (e.g. just chosen
+        /// as team), without reporting a release
+        /// </summary>
+        private void DropUngrabbable()
+        {
+            foreach (HandGrab grab in this.handGrabs.Values)
+            {
+                if (grab.Target != null && !this.phase.CanGrab(grab.Target))
                 {
-                    for (int j = i + 1; j < this.assemblies.Count; j++)
-                    {
-                        HabitatAssembly a = this.assemblies[i];
-                        HabitatAssembly b = this.assemblies[j];
-
-                        Vector delta = b.position - a.position;
-                        double dist = delta.Length;
-                        if (dist >= logoSize)
-                            continue;
-
-                        // exactly on top of each other: push apart sideways
-                        Vector dir = dist > 0.001 ? delta / dist : new Vector(1, 0);
-                        double overlap = logoSize - dist;
-
-                        bool aHeld = a.grabbedBy != null;
-                        bool bHeld = b.grabbedBy != null;
-                        double shareA = aHeld == bHeld ? 0.5 : (aHeld ? 0.0 : 1.0);
-
-                        a.position -= dir * overlap * shareA;
-                        b.position += dir * overlap * (1.0 - shareA);
-                        moved = true;
-                    }
+                    grab.Target.GrabbedBy = null;
+                    grab.Target = null;
+                    grab.ReleaseCount = 0;
+                    grab.CatchingUp = false;
                 }
-
-                foreach (var assembly in this.assemblies)
-                    assembly.position = this.ClampToDisplay(assembly.position);
-
-                if (!moved)
-                    break;
             }
-        }
-
-        /// <summary>
-        /// Keeps a logo position (top left corner) inside the display area
-        /// </summary>
-        private Point ClampToDisplay(Point p)
-        {
-            return new Point(Math.Max(0, Math.Min(this.displayWidth - logoSize, p.X)),
-                             Math.Max(0, Math.Min(this.displayHeight - logoSize, p.Y)));
         }
 
         /// <summary>
         /// Releases grabs whose hand has not been seen Closed for ReleaseTimeoutMs,
         /// including hands of bodies that are no longer tracked, and forgets idle hands.
         /// </summary>
-        private void ReleaseTimedOutGrabs()
+        private void ReleaseTimedOutGrabs(long now)
         {
-            long now = this.clock.ElapsedMilliseconds;
             var idle = new List<Tuple<ulong, bool>>();
             foreach (var entry in this.handGrabs)
             {
                 HandGrab grab = entry.Value;
-                if (grab.target != null && now - grab.lastClosedMs > ReleaseTimeoutMs)
-                    this.Release(grab);
-                if (grab.target == null)
+                if (grab.Target != null && now - grab.LastClosedMs > ReleaseTimeoutMs)
+                    this.Release(grab, now);
+                if (grab.Target == null && (!grab.MustOpen || now - grab.LastSeenMs > 2000))
                     idle.Add(entry.Key);
             }
 
@@ -684,13 +668,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.frameLog = new StreamWriter(Path.Combine(dir, "frames-" + stamp + ".csv"), false) { AutoFlush = true };
                 this.frameLog.WriteLine("t_ms,frame,bodyCount,tracked,trackedIds,error");
 
-                var header = new List<string> { "t_ms", "frame", "trackingId", "hand", "state", "confidence", "handX", "handY", "grabTarget", "msSinceClosed", "releaseCount" };
-                for (int i = 0; i < assemblies.Count; i++)
-                {
-                    string p = "a" + i + "_";
-                    header.AddRange(new[] { p + "dist", p + "grabbed", p + "byThisHand", p + "grabHand", p + "x", p + "y" });
-                }
-                this.grabLog.WriteLine(string.Join(",", header));
+                this.grabLog.WriteLine("t_ms,frame,trackingId,hand,state,confidence,handX,handY,grabTarget,msSinceClosed,releaseCount,targetX,targetY,targetSize");
                 Debug.WriteLine("Grab log: " + this.GrabLogPath);
             }
             catch (Exception ex)
@@ -719,26 +697,18 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             };
 
             HandGrab grab;
-            if (this.handGrabs.TryGetValue(Tuple.Create(body.TrackingId, leftHand), out grab) && grab.target != null)
+            if (this.handGrabs.TryGetValue(Tuple.Create(body.TrackingId, leftHand), out grab) && grab.Target != null)
             {
-                cols.Add(this.assemblies.IndexOf(grab.target).ToString(ci));
-                cols.Add((this.clock.ElapsedMilliseconds - grab.lastClosedMs).ToString(ci));
-                cols.Add(grab.releaseCount.ToString(ci));
+                cols.Add(grab.Target.Id);
+                cols.Add((this.clock.ElapsedMilliseconds - grab.LastClosedMs).ToString(ci));
+                cols.Add(grab.ReleaseCount.ToString(ci));
+                cols.Add(grab.Target.Center.X.ToString("F1", ci));
+                cols.Add(grab.Target.Center.Y.ToString("F1", ci));
+                cols.Add(grab.Target.Size.ToString("F1", ci));
             }
             else
             {
-                cols.AddRange(new[] { "", "", "" });
-            }
-
-            foreach (var assembly in assemblies)
-            {
-                Point center = Point.Add(assembly.position, new Vector(logoSize / 2, logoSize / 2));
-                cols.Add((center - handPosition).Length.ToString("F1", ci));
-                cols.Add(assembly.grabbedBy != null ? "1" : "0");
-                cols.Add(assembly.grabbedBy != null && assembly.grabbedBy.trackingId == body.TrackingId && assembly.grabbedBy.leftHand == leftHand ? "1" : "0");
-                cols.Add(assembly.grabbedBy == null ? "" : (assembly.grabbedBy.leftHand ? "L" : "R"));
-                cols.Add(assembly.position.X.ToString("F1", ci));
-                cols.Add(assembly.position.Y.ToString("F1", ci));
+                cols.AddRange(new[] { "", "", "", "", "", "" });
             }
 
             try
