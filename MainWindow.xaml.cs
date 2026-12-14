@@ -224,6 +224,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.bodyFrameReader = null;
             }
 
+            if (this.kinectBodyView != null)
+            {
+                this.kinectBodyView.CloseGrabLog();
+            }
+
             if (this.gestureDetectorList != null)
             {
                 // The GestureDetector contains disposable members (VisualGestureBuilderFrameSource and VisualGestureBuilderFrameReader)
