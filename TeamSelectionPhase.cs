@@ -222,6 +222,22 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
+        /// True while the players are choosing (not both have chosen yet)
+        /// </summary>
+        public bool IsSelecting
+        {
+            get { return this.state == State.Selecting; }
+        }
+
+        /// <summary>
+        /// Team chosen by a player, null if none yet
+        /// </summary>
+        public HabitatAssembly SelectionOf(int player)
+        {
+            return this.selection[player];
+        }
+
+        /// <summary>
         /// Advances the phase by one frame
         /// </summary>
         /// <param name="nowMs">current time</param>
@@ -488,7 +504,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             return new Rect(this.AreaLeft(player) + 10, 10, this.third - 20, this.height * 0.40 - 16);
         }
 
-        private Rect SelectZone(int player)
+        public Rect SelectZone(int player)
         {
             double w = 60, top = this.height * 0.40, h = this.height * 0.32;
             return player == 0 ? new Rect(8, top, w, h) : new Rect(this.width - 8 - w, top, w, h);

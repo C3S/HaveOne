@@ -32,7 +32,7 @@
                  Uniform keeps the whole scene visible, with black bars at the sides. -->
             <Grid Background="Black">
                 <Viewbox x:Name="kinectBodyViewbox" Stretch="Uniform">
-                    <Image Source="{Binding ImageSource}" Stretch="Uniform" />
+                    <Image x:Name="sceneImage" Source="{Binding ImageSource}" Stretch="Uniform" />
                 </Viewbox>
             </Grid>
 </Window>

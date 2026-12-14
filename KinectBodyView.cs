@@ -145,6 +145,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.bodyColors = new List<Color>(Neon.BodyColors);
 
             this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.displayWidth, this.displayHeight);
+            this.Simulation = new SimulatedPlayer(this.displayWidth, this.displayHeight);
             this.OpenGrabLog();
 
             // Create the drawing group we'll use for drawing
@@ -273,6 +274,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 bodyInfo.Add(Tuple.Create(body.TrackingId, jointPoints[JointType.SpineMid].X, this.bodyColors[i]));
             }
 
+            // test aid: simulated player 2 (F2), fed in like a tracked body
+            Dictionary<JointType, Point> simJoints = null;
+            if (this.Simulation.Active)
+            {
+                this.Simulation.Update(now, dt, this.phase);
+                simJoints = this.Simulation.Joints();
+                bodyInfo.Add(Tuple.Create(SimulatedPlayer.Id, simJoints[JointType.SpineMid].X, SimulatedPlayer.BodyColor));
+            }
+
             // who is player 1 / 2 (fixed per TrackingId); only players can grab logos
             this.phase.UpdatePlayers(now, bodyInfo);
 
@@ -280,10 +290,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 Body body = t.Item1;
                 bool isPlayer = this.phase.PlayerOf(body.TrackingId) >= 0;
-                this.UpdateHand(body, body.HandLeftState, body.HandLeftConfidence, true, t.Item2[JointType.HandLeft], isPlayer, now);
+                this.UpdateHand(body.TrackingId, body.HandLeftState, body.HandLeftConfidence, true, t.Item2[JointType.HandLeft], isPlayer, now);
                 this.LogHand(body, true, t.Item2[JointType.HandLeft]);
-                this.UpdateHand(body, body.HandRightState, body.HandRightConfidence, false, t.Item2[JointType.HandRight], isPlayer, now);
+                this.UpdateHand(body.TrackingId, body.HandRightState, body.HandRightConfidence, false, t.Item2[JointType.HandRight], isPlayer, now);
                 this.LogHand(body, false, t.Item2[JointType.HandRight]);
+            }
+
+            if (simJoints != null)
+            {
+                this.UpdateHand(SimulatedPlayer.Id, this.Simulation.HandState, this.Simulation.Confidence, false,
+                                this.Simulation.Hand, this.phase.PlayerOf(SimulatedPlayer.Id) >= 0, now);
             }
 
             this.ReleaseTimedOutGrabs(now);
@@ -302,7 +318,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 foreach (var t in tracked)
                 {
                     if (this.phase.PlayerOf(t.Item1.TrackingId) < 0)
-                        this.DrawBody(t.Item1.Joints, t.Item2, dc, Neon.WithAlpha(Neon.Idle, 140));
+                        this.DrawBody(Tracked(t.Item1), t.Item2, dc, Neon.WithAlpha(Neon.Idle, 140));
                 }
 
                 foreach (var t in tracked)
@@ -312,14 +328,39 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         continue;
                     Color color = this.phase.PlayerColor(player);
                     this.DrawClippedEdges(t.Item1, dc);
-                    this.DrawBody(t.Item1.Joints, t.Item2, dc, color);
-                    this.DrawHand(t.Item1, t.Item1.HandLeftState, true, t.Item2[JointType.HandLeft], color, dc);
-                    this.DrawHand(t.Item1, t.Item1.HandRightState, false, t.Item2[JointType.HandRight], color, dc);
+                    this.DrawBody(Tracked(t.Item1), t.Item2, dc, color);
+                    this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, t.Item2[JointType.HandLeft], color, dc);
+                    this.DrawHand(t.Item1.TrackingId, t.Item1.HandRightState, false, t.Item2[JointType.HandRight], color, dc);
                 }
+
+                if (simJoints != null)
+                    this.DrawSimulation(simJoints, dc);
 
                 // prevent drawing outside of our render area
                 this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
             }
+        }
+
+        /// <summary>
+        /// Simulated player 2 for testing without a second person; F2 in the main window
+        /// switches Off / Bot / Mouse
+        /// </summary>
+        internal SimulatedPlayer Simulation { get; private set; }
+
+        /// <summary>
+        /// Draws the simulated body like a real one, plus a note which simulation is running
+        /// </summary>
+        private void DrawSimulation(Dictionary<JointType, Point> joints, DrawingContext dc)
+        {
+            int player = this.phase.PlayerOf(SimulatedPlayer.Id);
+            Color color = player >= 0 ? this.phase.PlayerColor(player) : Neon.WithAlpha(Neon.Idle, 140);
+            this.DrawBody(jt => true, joints, dc, color);
+            if (player >= 0)
+                this.DrawHand(SimulatedPlayer.Id, this.Simulation.HandState, false, this.Simulation.Hand, color, dc);
+
+            string label = "SIMULATION: " + (this.Simulation.Mode == SimulatedPlayer.SimMode.Bot ? "BOT" : "MAUS") + "  [F2]";
+            var text = Neon.Text(label, Neon.Body, 7, Neon.WithAlpha(SimulatedPlayer.BodyColor, 200), this.displayWidth, TextAlignment.Center);
+            Neon.DrawText(dc, text, new Point(0, this.displayHeight - 11), SimulatedPlayer.BodyColor, false);
         }
 
         /// <summary>
@@ -352,15 +393,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="jointPoints">translated positions of joints to draw</param>
         /// <param name="drawingContext">drawing context to draw to</param>
         /// <param name="drawingPen">specifies color to draw a specific body</param>
-        private void DrawBody(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, DrawingContext drawingContext, Color color)
+        private void DrawBody(Func<JointType, bool> isTracked, IDictionary<JointType, Point> jointPoints, DrawingContext drawingContext, Color color)
         {
             // Draw the bones
             foreach (var bone in this.bones)
             {
                 if (bone.Item1 != JointType.Head && bone.Item2 != JointType.Head)
-                    this.DrawBone(joints, jointPoints, bone.Item1, bone.Item2, drawingContext, color);
-                else if (joints[JointType.Head].TrackingState == TrackingState.Tracked
-                      && joints[JointType.Neck].TrackingState == TrackingState.Tracked)
+                    this.DrawBone(isTracked, jointPoints, bone.Item1, bone.Item2, drawingContext, color);
+                else if (isTracked(JointType.Head) && isTracked(JointType.Neck))
                 {
                     // Draw head
                     int headSize = (int)Math.Sqrt(Math.Pow(jointPoints[JointType.Head].X - jointPoints[JointType.Neck].X, 2)
@@ -370,11 +410,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
  
             // Draw the joints; inferred joints are only guesses of the sensor and often far off, so skip them
-            foreach (JointType jointType in joints.Keys)
+            foreach (JointType jointType in jointPoints.Keys)
             {
-                if (jointType != JointType.Head && joints[jointType].TrackingState == TrackingState.Tracked)
+                if (jointType != JointType.Head && isTracked(jointType))
                     drawingContext.DrawEllipse(Neon.Brush(color), null, jointPoints[jointType], JointThickness, JointThickness);
             }
+        }
+
+        /// <summary>
+        /// Tracking test for the joints of a real body: only joints the sensor actually sees
+        /// </summary>
+        private static Func<JointType, bool> Tracked(Body body)
+        {
+            var joints = body.Joints;
+            return jt => joints[jt].TrackingState == TrackingState.Tracked;
         }
 
         /// <summary>
@@ -386,15 +435,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="jointType1">second joint of bone to draw</param>
         /// <param name="drawingContext">drawing context to draw to</param>
         /// /// <param name="drawingPen">specifies color to draw a specific bone</param>
-        private void DrawBone(IReadOnlyDictionary<JointType, Joint> joints, IDictionary<JointType, Point> jointPoints, JointType jointType0, JointType jointType1, DrawingContext drawingContext, Color color)
+        private void DrawBone(Func<JointType, bool> isTracked, IDictionary<JointType, Point> jointPoints, JointType jointType0, JointType jointType1, DrawingContext drawingContext, Color color)
         {
-            Joint joint0 = joints[jointType0];
-            Joint joint1 = joints[jointType1];
-
             // Only draw bones the sensor actually sees: inferred joints (hidden or out of view)
             // are guesses and produce lines into nowhere
-            if (joint0.TrackingState != TrackingState.Tracked ||
-                joint1.TrackingState != TrackingState.Tracked)
+            if (!isTracked(jointType0) || !isTracked(jointType1))
             {
                 return;
             }
@@ -414,16 +459,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// for ReleaseTimeoutMs (see ReleaseTimedOutGrabs). The logo then stays at its
         /// position from the last Closed frame.
         /// </summary>
-        private void UpdateHand(Body body, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, bool isPlayer, long now)
+        private void UpdateHand(ulong trackingId, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, bool isPlayer, long now)
         {
             if (!IsValid(handPosition))
                 return;
 
-            var key = Tuple.Create(body.TrackingId, leftHand);
+            var key = Tuple.Create(trackingId, leftHand);
             HandGrab grab;
             if (!this.handGrabs.TryGetValue(key, out grab))
             {
-                grab = new HandGrab { TrackingId = body.TrackingId, LeftHand = leftHand };
+                grab = new HandGrab { TrackingId = trackingId, LeftHand = leftHand };
                 this.handGrabs[key] = grab;
             }
 
@@ -514,13 +559,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary>
         /// Draws the hand symbol: red circle = closed or holding a logo, blue circle = open/lasso
         /// </summary>
-        private void DrawHand(Body body, HandState handState, bool leftHand, Point handPosition, Color color, DrawingContext drawingContext)
+        private void DrawHand(ulong trackingId, HandState handState, bool leftHand, Point handPosition, Color color, DrawingContext drawingContext)
         {
             if (!IsValid(handPosition))
                 return;
 
             HandGrab grab;
-            bool holding = this.handGrabs.TryGetValue(Tuple.Create(body.TrackingId, leftHand), out grab) && grab.Target != null;
+            bool holding = this.handGrabs.TryGetValue(Tuple.Create(trackingId, leftHand), out grab) && grab.Target != null;
 
             // vector style: closed or holding = small bright ring with a filled core ("gripping"),
             // open = wide thin ring

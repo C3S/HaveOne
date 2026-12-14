@@ -122,6 +122,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.DataContext = this;
             this.kinectBodyViewbox.DataContext = this.kinectBodyView;
 
+            // mouse as the hand of the simulated player 2 (F2 -> mouse mode)
+            this.PreviewMouseMove += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
+            this.PreviewMouseDown += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
+            this.PreviewMouseUp += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
+
             // create a gesture detector for each body (6 bodies => 6 detectors) and create content controls to display results in the UI
             int col0Row = 0;
             int col1Row = 0;
@@ -155,10 +160,31 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
         }
 
+        /// <summary>
+        /// Passes the mouse position, in scene (depth space) coordinates, to the simulated player
+        /// </summary>
+        private void UpdateSimulatedMouse(bool leftButtonDown)
+        {
+            if (this.kinectBodyView == null || this.sceneImage == null)
+                return;
+
+            // the image shows the scene at its natural size inside the Viewbox, so its local
+            // coordinates are the scene's coordinates
+            Point p = Mouse.GetPosition(this.sceneImage);
+            bool inside = p.X >= 0 && p.Y >= 0 && p.X <= this.sceneImage.ActualWidth && p.Y <= this.sceneImage.ActualHeight;
+            this.kinectBodyView.Simulation.SetMouse(p, leftButtonDown, inside);
+        }
+
         private void HandleEsc(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
                 this.Close();
+            else if (e.Key == Key.F2)
+            {
+                // test aid: simulated player 2 (off / bot / mouse)
+                this.kinectBodyView.Simulation.CycleMode();
+                this.UpdateSimulatedMouse(Mouse.LeftButton == MouseButtonState.Pressed);
+            }
             else if (e.Key == Key.F11)
             {
                 if (this.WindowState == WindowState.Normal)
