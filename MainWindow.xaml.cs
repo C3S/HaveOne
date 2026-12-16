@@ -122,7 +122,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.DataContext = this;
             this.kinectBodyViewbox.DataContext = this.kinectBodyView;
 
-            // mouse as the hand of the simulated player 2 (F2 -> mouse mode)
+            // mouse as the hand of a simulated player (F1 or F2 -> mouse mode)
             this.PreviewMouseMove += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseDown += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseUp += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
@@ -161,7 +161,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Passes the mouse position, in scene (depth space) coordinates, to the simulated player
+        /// Passes the mouse position, in scene (depth space) coordinates, to the simulated players
         /// </summary>
         private void UpdateSimulatedMouse(bool leftButtonDown)
         {
@@ -172,17 +172,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             // coordinates are the scene's coordinates
             Point p = Mouse.GetPosition(this.sceneImage);
             bool inside = p.X >= 0 && p.Y >= 0 && p.X <= this.sceneImage.ActualWidth && p.Y <= this.sceneImage.ActualHeight;
-            this.kinectBodyView.Simulation.SetMouse(p, leftButtonDown, inside);
+            foreach (SimulatedPlayer simulation in this.kinectBodyView.Simulations)
+                simulation.SetMouse(p, leftButtonDown, inside);
         }
 
         private void HandleEsc(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
                 this.Close();
-            else if (e.Key == Key.F2)
+            else if (e.Key == Key.F1 || e.Key == Key.F2)
             {
-                // test aid: simulated player 2 (off / bot / mouse)
-                this.kinectBodyView.Simulation.CycleMode();
+                // test aid: simulated player 1 or 2 (off / bot / mouse)
+                this.kinectBodyView.CycleSimulation(e.Key == Key.F1 ? 0 : 1);
+                e.Handled = true;
                 this.UpdateSimulatedMouse(Mouse.LeftButton == MouseButtonState.Pressed);
             }
             else if (e.Key == Key.F11)

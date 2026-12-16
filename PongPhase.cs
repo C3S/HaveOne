@@ -3,12 +3,12 @@
 //
 // The ball flies through the box between the two players and bounces off its floor, top
 // and side walls. Each hand of a player moves a square paddle in the player's end of the
-// box. The ball gets faster with every return; where it hits the paddle determines where
-// it flies. If a player misses it, the other one scores. Who scores PointsToWin first wins.
+// box. The ball gets faster and the paddles get smaller with every return; where the ball
+// hits the paddle determines where it flies. If a player misses it, the other one scores. Who scores PointsToWin first wins.
 //
 // The simulation works in court coordinates (meters):
 //   X = along the court, negative on the side of player 1, positive on that of player 2
-//   Y = height above the floor
+//   Y = height above the floor of the box
 //   Z = across, 0 in the middle
 //------------------------------------------------------------------------------
 
@@ -26,23 +26,24 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // --- rules ---
         private const int PointsToWin = 5;
         private const double CountdownSeconds = 3;
-        private const double PointSeconds = 2;          // pause after a point
+        private const double PointSeconds = 1.5;        // pause after a point
+        private const double ServeSeconds = 1.5;        // how long the ball waits at the server's end
         private const double OverSeconds = 12;          // how long the winner is shown
 
         // --- ball and paddles, meters and seconds ---
         private const double BallRadius = 0.09;
-        private const double PaddleHalf = 0.2;          // half the edge length
+        private const double LargePaddle = 0.2;         // half the edge length at StartSpeed
+        private const double SmallPaddle = LargePaddle / 3;   // ... at MaxSpeed: a ninth of the area
         private const double StartSpeed = 1.3;
         private const double SpeedUp = 1.07;            // per return
         private const double MaxSpeed = 3.5;
         private const double Steering = 0.7;            // sideways direction for a hit at the edge of the paddle
-        private const double LowEdge = 0.2;             // lower edge of the box, as a part of the court height: nobody has to reach down to the floor
 
         // --- hands ---
         private const double HandSmoothing = 0.6;       // part of the way to the new position per frame
         private const double HandKeepSeconds = 0.4;     // a paddle stays this long when its hand is hidden
 
-        private enum State { Off, Countdown, Play, Point, Over }
+        private enum State { Off, Countdown, Serve, Play, Point, Over }
 
         private sealed class Paddle
         {
@@ -68,10 +69,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Court court;
         private State state = State.Off;
         private double stateSeconds;
-        private int serveTo;        // player the next ball flies to
+        private int server;         // by chance for the first ball, then alternating
         private int lastScorer;
         private Point3D ball;
         private Vector3D velocity;
+        private double ballSpeed = StartSpeed;   // of the current rally, also while the ball rests after a point
 
         /// <param name="width">width of the screen (depth space)</param>
         /// <param name="height">height of the screen (depth space)</param>
@@ -129,9 +131,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             get { return this.court.Width / 2; }
         }
 
+        /// <summary>
+        /// Half the edge length of the paddles: they shrink as the ball gets faster
+        /// </summary>
+        private double PaddleHalf
+        {
+            get { return LargePaddle + (SmallPaddle - LargePaddle) * (this.ballSpeed - StartSpeed) / (MaxSpeed - StartSpeed); }
+        }
+
         private double Bottom
         {
-            get { return LowEdge * this.court.Height; }
+            get { return 0; }
         }
 
         private double Top
@@ -148,7 +158,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (int p = 0; p < 2; p++)
                 for (int hand = 0; hand < 2; hand++)
                     this.paddles[p, hand] = new Paddle();
-            this.serveTo = this.random.Next(2);
+            this.server = this.random.Next(2);
             this.PlaceBall();
             this.Enter(State.Countdown);
         }
@@ -182,7 +192,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             switch (this.state)
             {
                 case State.Countdown:
-                    if (this.stateSeconds >= CountdownSeconds)
+                case State.Serve:
+                    if (this.stateSeconds >= (this.state == State.Countdown ? CountdownSeconds : ServeSeconds))
                     {
                         this.Serve();
                         this.Enter(State.Play);
@@ -198,8 +209,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     if (this.stateSeconds >= PointSeconds)
                     {
                         this.PlaceBall();
-                        this.Serve();
-                        this.Enter(State.Play);
+                        this.Enter(State.Serve);
                     }
 
                     break;
@@ -246,7 +256,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return;
             }
 
-            Vector3D d = player[hand] - this.court.FloorCenter;
+            Vector3D d = player[hand] - this.court.BottomCenter;
             double y = Clamp(Vector3D.DotProduct(d, this.court.Up), this.Bottom, this.Top);
             double z = Clamp(Vector3D.DotProduct(d, this.court.Side), -this.HalfWidth, this.HalfWidth);
             double part = paddle.IsActive ? HandSmoothing : 1;
@@ -255,17 +265,22 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             paddle.UnseenSeconds = 0;
         }
 
+        /// <summary>
+        /// Puts the ball in front of the server's end
+        /// </summary>
         private void PlaceBall()
         {
-            this.ball = new Point3D(0, (this.Bottom + this.Top) / 2, 0);
+            double x = this.HalfLength - BallRadius;
+            this.ball = new Point3D(this.server == 0 ? -x : x, (this.Bottom + this.Top) / 2, 0);
+            this.ballSpeed = StartSpeed;
             this.velocity = new Vector3D();
         }
 
         private void Serve()
         {
-            var direction = new Vector3D(this.serveTo == 0 ? -1 : 1, (this.random.NextDouble() - 0.5) * 0.5, (this.random.NextDouble() - 0.5) * 0.7);
+            var direction = new Vector3D(this.server == 0 ? 1 : -1, (this.random.NextDouble() - 0.5) * 0.5, (this.random.NextDouble() - 0.5) * 0.7);
             direction.Normalize();
-            this.velocity = direction * StartSpeed;
+            this.velocity = direction * this.ballSpeed;
         }
 
         private void MoveBall(double dt)
@@ -329,7 +344,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Paddle PaddleAt(int player, Point3D p)
         {
             Paddle best = null;
-            double bestDistance = PaddleHalf + BallRadius;   // touching with its edge counts
+            double bestDistance = this.PaddleHalf + BallRadius;   // touching with its edge counts
             for (int hand = 0; hand < 2; hand++)
             {
                 Paddle paddle = this.paddles[player, hand];
@@ -346,15 +361,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private void Return(int player, Paddle paddle, Point3D hit)
         {
-            double speed = Math.Min(MaxSpeed, this.velocity.Length * SpeedUp);
+            double reach = this.PaddleHalf + BallRadius;
             Vector3D old = this.velocity;
             old.Normalize();
             var direction = new Vector3D(
                 player == 0 ? 1 : -1,
-                old.Y * 0.5 + (hit.Y - paddle.Y) / (PaddleHalf + BallRadius) * Steering,
-                old.Z * 0.5 + (hit.Z - paddle.Z) / (PaddleHalf + BallRadius) * Steering);
+                old.Y * 0.5 + (hit.Y - paddle.Y) / reach * Steering,
+                old.Z * 0.5 + (hit.Z - paddle.Z) / reach * Steering);
             direction.Normalize();
-            this.velocity = direction * speed;
+            this.ballSpeed = Math.Min(MaxSpeed, this.ballSpeed * SpeedUp);
+            this.velocity = direction * this.ballSpeed;
             paddle.FlashSeconds = 0.25;
         }
 
@@ -362,7 +378,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             this.score[player]++;
             this.lastScorer = player;
-            this.serveTo = 1 - player;
+            this.server = 1 - this.server;
             this.velocity = new Vector3D();
             this.Enter(this.score[player] >= PointsToWin ? State.Over : State.Point);
         }
@@ -374,7 +390,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private Point3D ToCamera(Point3D p)
         {
-            return this.court.FloorCenter + this.court.Axis * p.X + this.court.Up * p.Y + this.court.Side * p.Z;
+            return this.court.BottomCenter + this.court.Axis * p.X + this.court.Up * p.Y + this.court.Side * p.Z;
         }
 
         // ---------------------------------------------------------------------
@@ -426,6 +442,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 int rest = (int)Math.Ceiling(Math.Max(0.01, CountdownSeconds - this.stateSeconds));
                 this.DrawCentered(dc, rest.ToString(CultureInfo.InvariantCulture), 60, Neon.Green, this.height * 0.3);
                 this.DrawCentered(dc, "Trefft den Ball mit den Händen!", 10, Neon.White, this.height * 0.3 + 80);
+                this.DrawCentered(dc, "Aufschlag: Spieler " + (this.server + 1), 10, players[this.server].Color, this.height * 0.3 + 98);
+            }
+            else if (this.state == State.Serve)
+            {
+                this.DrawCentered(dc, "AUFSCHLAG SPIELER " + (this.server + 1), 16, players[this.server].Color, this.height * 0.42);
             }
             else if (this.state == State.Point)
             {
@@ -456,8 +477,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Helps to see where the ball is in the box: the cross section at the ball and the
-        /// ball's shadow on the floor
+        /// Helps to see where the ball is in the box: the cross section at the ball, the ball's
+        /// shadow on the floor of the box and a thin vertical line between ball and shadow
         /// </summary>
         private void DrawBallGuides(DrawingContext dc)
         {
@@ -469,7 +490,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.DrawLine(dc, new Point3D(x, y[i], z[i]), new Point3D(x, y[j], z[j]), Neon.WithAlpha(Neon.Green, 110), 0.8, false);
             }
 
-            this.DrawLine(dc, this.ball, new Point3D(x, this.Bottom, this.ball.Z), Neon.WithAlpha(Neon.Green, 90), 0.6, false);
+            this.DrawLine(dc, this.ball, new Point3D(x, this.Bottom, this.ball.Z), Neon.WithAlpha(Neon.White, 220), 1, false);
             var shadow = new StreamGeometry();
             using (var g = shadow.Open())
             {
@@ -507,11 +528,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (!paddle.IsActive)
                 return;
 
-            double x = player == 0 ? -this.HalfLength : this.HalfLength;
+            double x = player == 0 ? -this.HalfLength : this.HalfLength, half = this.PaddleHalf;
             var corners = new Point[4];
             for (int i = 0; i < 4; i++)
             {
-                double y = paddle.Y + (i < 2 ? -PaddleHalf : PaddleHalf), z = paddle.Z + (i == 0 || i == 3 ? -PaddleHalf : PaddleHalf);
+                double y = paddle.Y + (i < 2 ? -half : half), z = paddle.Z + (i == 0 || i == 3 ? -half : half);
                 corners[i] = this.project(this.ToCamera(new Point3D(x, y, z)));
                 if (!IsFinite(corners[i]))
                     return;

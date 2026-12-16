@@ -1,7 +1,9 @@
 //------------------------------------------------------------------------------
-// Test aid: a simulated person on the right side, who becomes player 2.
+// Test aid: a simulated person, who becomes player 1 (on the left side) or player 2 (on the
+// right side). Player 1 is the mirror image of player 2: what is said about the right hand of
+// player 2 below applies to the left hand of player 1.
 //
-// F2 switches between
+// F1 (player 1) and F2 (player 2) switch between
 //   Off   - no simulation
 //   Bot   - the simulated player acts on its own: raises its right arm to become player 2,
 //           reaches for a floating logo,
@@ -11,11 +13,12 @@
 //           contain occasional short Unknown drop-outs like the real sensor.
 //   Mouse - the mouse is the right hand of the simulated player; left button = fist.
 //           Hold the mouse above the head for a moment to become player 2.
-// While the court is calibrated (phase 2), the bot stands on the right with its arms stretched
+//           Only one of the two can be moved with the mouse at a time.
+// While the court is calibrated (phase 2), the bot stands on its side with its arms stretched
 // out; with the mouse, the mouse moves the whole body sideways and the left button stretches
 // out the arms. In the game (phase 3), the bot's right hand goes for the ball, not perfectly;
 // with the mouse, the mouse is the right hand in the player's end of the box: left/right moves
-// it across (left = towards the sensor), up/down changes its height.
+// it across, as seen on the screen, up/down changes its height.
 // The simulated person is fed into the same pipeline as a tracked body (player
 // assignment, grabbing, drawing), with its own TrackingId and wire frame color.
 //------------------------------------------------------------------------------
@@ -33,14 +36,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     {
         public enum SimMode { Off, Bot, Mouse }
 
-        /// <summary>
-        /// TrackingId of the simulated body (real ids come from the sensor and never look like this)
-        /// </summary>
-        public const ulong Id = 0x5133000000000002;
+        private const ulong FirstId = 0x5133000000000001;
 
         /// <summary>
         /// Wire frame color of the simulated body; not one of the real body colors, so the two
-        /// players still differ when a real person is player 1
+        /// players still differ when the other one is a real person. If both are simulated, the
+        /// team selection gives the second one another color.
         /// </summary>
         public static readonly Color BodyColor = Color.FromRgb(255, 70, 70);
 
@@ -53,6 +54,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // --- standing on the court, camera space (meters) ---
         private const double CourtPlace = 1.0;
         private const double CourtDepth = 2.4;
+        private const double KneeY = -0.5;
         private const double CourtWalkSpeed = 1.5;   // meters per second
         private const double CourtHandSpeed = 1.3;   // of the bot, meters per second
         private const double CourtAimError = 0.32;   // largest error of the bot, meters in each direction
@@ -60,7 +62,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private readonly double width;
         private readonly double height;
-        private readonly Random random = new Random();
+        private readonly int slot;      // player to become
+        private readonly int side;      // -1 = left, 1 = right
+        private readonly Random random;
 
         private Step step = Step.Rest;
         private HabitatAssembly target;
@@ -71,24 +75,54 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Point mouse;
         private bool mouseDown;
         private bool mouseInside;
-        private double courtX = CourtPlace;
+        private double courtX;
+        private double courtRaise;                   // up or down to the level of the real player, meters
         private Point3D courtHand;
         private bool inGame;
         private bool ballComing;
         private Vector3D aimError;
 
-        public SimulatedPlayer(double width, double height)
+        /// <param name="player">player to become, 0 or 1</param>
+        public SimulatedPlayer(int player, double width, double height)
         {
+            this.slot = player;
+            this.side = player == 0 ? -1 : 1;
+            this.random = new Random(Environment.TickCount + player);   // two bots should not act alike
             this.width = width;
             this.height = height;
-            this.BodyX = width * 0.83;
+            this.courtX = this.side * CourtPlace;
+            this.BodyX = this.AreaMiddle;
             this.Hand = this.RestPosition();
         }
 
         public SimMode Mode { get; private set; }
 
         /// <summary>
-        /// Position of the (right) hand in depth space
+        /// TrackingId of the simulated body (real ids come from the sensor and never look like this)
+        /// </summary>
+        public ulong Id
+        {
+            get { return FirstId + (ulong)this.slot; }
+        }
+
+        /// <summary>
+        /// The hand the simulated person plays with: the one towards the middle of the screen
+        /// </summary>
+        public JointType HandJoint
+        {
+            get { return this.Own(JointType.HandRight); }
+        }
+
+        /// <summary>
+        /// Middle of the player's area, depth space
+        /// </summary>
+        private double AreaMiddle
+        {
+            get { return this.width * (0.5 + this.side * 0.33); }
+        }
+
+        /// <summary>
+        /// Position of the playing hand in depth space
         /// </summary>
         public Point Hand { get; private set; }
 
@@ -106,9 +140,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             get { return this.Mode != SimMode.Off; }
         }
 
-        public void CycleMode()
+        /// <param name="mouseFree">false if the mouse already moves the other simulated player</param>
+        public void CycleMode(bool mouseFree)
         {
-            this.Mode = this.Mode == SimMode.Off ? SimMode.Bot : this.Mode == SimMode.Bot ? SimMode.Mouse : SimMode.Off;
+            this.Mode = this.Mode == SimMode.Off ? SimMode.Bot : this.Mode == SimMode.Bot && mouseFree ? SimMode.Mouse : SimMode.Off;
             this.step = Step.Rest;
             this.target = null;
             this.untilMs = 0;
@@ -141,8 +176,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.UpdateBot(nowMs, dt, phase);
             }
 
-            // the body follows the hand a little, but stays in the right half
-            double bodyGoal = Math.Max(this.width * 0.58, Math.Min(this.width - 25, this.Hand.X + 60));
+            // the body follows the hand a little, but stays in its half
+            double fromMiddle = (this.Hand.X - this.width / 2) * this.side + 60;
+            double bodyGoal = this.width / 2 + this.side * Math.Max(this.width * 0.08, Math.Min(this.width / 2 - 25, fromMiddle));
             this.BodyX += (bodyGoal - this.BodyX) * Math.Min(1, dt * 3);
 
             // occasional short drop-outs while the fist is closed, like the real sensor
@@ -165,14 +201,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private void UpdateBot(long nowMs, double dt, TeamSelectionPhase phase)
         {
-            int me = phase.PlayerOf(Id);
+            int me = phase.PlayerOf(this.Id);
 
             if (!phase.IsSelecting || me < 0)
             {
-                // both have chosen: rest with open hand; not a player yet: raise the right arm
+                // both have chosen: rest with open hand; not a player yet: raise the arm
                 this.HandState = HandState.Open;
-                bool join = me < 0 && phase.IsFree(1);
-                this.MoveHand(join ? new Point(this.BodyX - 30, 70) : this.RestPosition(), ReachSpeed, dt);
+                bool join = me < 0 && phase.IsFree(this.slot);
+                this.MoveHand(join ? new Point(this.BodyX - this.side * 30, 70) : this.RestPosition(), ReachSpeed, dt);
                 this.step = phase.SelectionOf(Math.Max(0, me)) != null && me >= 0 ? Step.Chosen : Step.Rest;
                 return;
             }
@@ -212,7 +248,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         this.HandState = HandState.Closed;
                         if (this.Holding())
                         {
-                            this.goal = new Point(this.width * 0.83 + (this.random.NextDouble() - 0.5) * 30,
+                            this.goal = new Point(this.AreaMiddle + (this.random.NextDouble() - 0.5) * 30,
                                                   this.height * (0.45 + this.random.NextDouble() * 0.3));
                             this.step = Step.Carry;
                         }
@@ -336,7 +372,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private bool Holding()
         {
-            return this.target != null && this.target.GrabbedBy != null && this.target.GrabbedBy.TrackingId == Id;
+            return this.target != null && this.target.GrabbedBy != null && this.target.GrabbedBy.TrackingId == this.Id;
         }
 
         private HabitatAssembly PickFloatingLogo(TeamSelectionPhase phase)
@@ -371,7 +407,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private Point RestPosition()
         {
-            return new Point(this.BodyX - 26, this.height * 0.55);
+            return new Point(this.BodyX - this.side * 26, this.height * 0.55);
         }
 
         // ---------------------------------------------------------------------
@@ -379,12 +415,27 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // ---------------------------------------------------------------------
 
         /// <summary>
-        /// A simple standing figure facing the sensor; its right hand (on the left of the
-        /// image, towards the middle) is the simulated hand
+        /// The joint of player 2 that corresponds to one of the mirror-inverted player 1: left
+        /// and right are exchanged; for player 2 the joint itself
+        /// </summary>
+        private JointType Own(JointType type)
+        {
+            if (this.side > 0)
+                return type;
+            string name = type.ToString();
+            string other = name.EndsWith("Right") ? name.Replace("Right", "Left") : name.Replace("Left", "Right");
+            return (JointType)Enum.Parse(typeof(JointType), other);
+        }
+
+        /// <summary>
+        /// A simple standing figure facing the sensor; its hand towards the middle of the image
+        /// is the simulated hand
         /// </summary>
         public Dictionary<JointType, Point> Joints()
         {
-            double x = this.BodyX;
+            // put together as player 2, then mirrored for player 1
+            Func<Point, Point> mirror = p => this.side > 0 ? p : new Point(this.width - p.X, p.Y);
+            double x = mirror(new Point(this.BodyX, 0)).X;
             var j = new Dictionary<JointType, Point>
             {
                 [JointType.Head] = new Point(x, 95),
@@ -410,7 +461,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             };
 
             // right arm from the shoulder to the simulated hand, with a slight bend at the elbow
-            Point s = j[JointType.ShoulderRight], h = this.Hand;
+            Point s = j[JointType.ShoulderRight], h = mirror(this.Hand);
             Vector arm = h - s;
             double length = Math.Max(1, arm.Length);
             Vector dir = arm / length, normal = new Vector(-dir.Y, dir.X);
@@ -421,12 +472,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             j[JointType.HandRight] = h;
             j[JointType.HandTipRight] = h + dir * 9;
             j[JointType.ThumbRight] = h + normal * 5;
-            return j;
+
+            var own = new Dictionary<JointType, Point>();
+            foreach (var entry in j)
+                own[this.Own(entry.Key)] = mirror(entry.Value);
+            return own;
         }
 
         /// <summary>
         /// The simulated person on the court, in camera space: standing sideways to the sensor and
-        /// facing the opponent on the left, so one arm points towards the sensor, the other away
+        /// facing the opponent on the other side, so one arm points towards the sensor, the other away
         /// </summary>
         /// <param name="game">the running game, null during the calibration</param>
         /// <param name="player">player slot of the simulated person</param>
@@ -442,20 +497,33 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             this.inGame = false;
             double goal = this.Mode == SimMode.Mouse ? (this.mouseInside ? (this.mouse.X - this.width / 2) * CourtDepth / DepthFocalLength : this.courtX)
-                                                     : CourtPlace;
+                                                     : this.side * CourtPlace;
             double way = CourtWalkSpeed * dt;
             this.courtX += Math.Max(-way, Math.Min(way, goal - this.courtX));
             return this.StandingJoints(this.Mode == SimMode.Bot || this.mouseDown);
         }
 
         /// <summary>
-        /// Moves the right hand for the game and puts it into the joints
+        /// Puts the simulated person on the same level as the real player, whose height in
+        /// camera space depends on how the sensor is set up
+        /// </summary>
+        /// <param name="kneeLevel">height of the real player's knees in camera space, along up</param>
+        public void StandOnLevel(double kneeLevel, Vector3D up, double dt)
+        {
+            const double MaxRaise = 0.5, Rate = 3;
+            double y = (kneeLevel - up.X * this.courtX - up.Z * CourtDepth) / up.Y;
+            double raise = Math.Max(-MaxRaise, Math.Min(MaxRaise, y - KneeY));
+            this.courtRaise += (raise - this.courtRaise) * Math.Max(0, Math.Min(1, dt * Rate));
+        }
+
+        /// <summary>
+        /// Moves the playing hand for the game and puts it into the joints
         /// </summary>
         private void MoveCourtHand(double dt, PongPhase game, int player, Dictionary<JointType, Joint> joints)
         {
             if (!this.inGame)
             {
-                CameraSpacePoint start = joints[JointType.HandRight].Position;
+                CameraSpacePoint start = joints[this.HandJoint].Position;
                 this.courtHand = new Point3D(start.X, start.Y, start.Z);
                 this.inGame = true;
                 this.ballComing = false;
@@ -464,7 +532,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.Mode == SimMode.Mouse)
             {
                 if (this.mouseInside)
-                    this.courtHand = game.PointInEnd(player, MouseAcross(game, player, this.mouse.X / this.width), 1 - this.mouse.Y / this.height);
+                    this.courtHand = game.PointInEnd(player, this.MouseAcross(game, player, this.mouse.X / this.width), 1 - this.mouse.Y / this.height);
             }
             else
             {
@@ -481,12 +549,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.courtHand += way.Length <= step ? way : way / way.Length * step;
             }
 
-            CameraSpacePoint s = joints[JointType.ShoulderRight].Position;
+            CameraSpacePoint s = joints[this.Own(JointType.ShoulderRight)].Position;
             var shoulder = new Point3D(s.X, s.Y, s.Z);
             Vector3D arm = this.courtHand - shoulder;
             Action<JointType, double> put = (type, part) =>
             {
                 Point3D p = shoulder + arm * part;
+                type = this.Own(type);
                 joints[type] = new Joint
                 {
                     JointType = type,
@@ -502,21 +571,23 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Mouse position (0 = left to 1 = right) as a position across the court, so that left is
-        /// always the wall nearer to the sensor, whichever way the court points
+        /// Mouse position (0 = left to 1 = right) as a position across the court, so that the
+        /// hand moves to the left and right on the screen with the mouse: the wall nearer to the
+        /// sensor is at the back of the picture, which is left for player 2 and right for player 1
         /// </summary>
-        private static double MouseAcross(PongPhase game, int player, double x)
+        private double MouseAcross(PongPhase game, int player, double x)
         {
-            return game.PointInEnd(player, 0, 0).Z < game.PointInEnd(player, 1, 0).Z ? x : 1 - x;
+            bool nearFirst = game.PointInEnd(player, 0, 0).Z < game.PointInEnd(player, 1, 0).Z;
+            return nearFirst == this.side > 0 ? x : 1 - x;
         }
 
         private Dictionary<JointType, Joint> StandingJoints(bool armsOut)
         {
             var j = new Dictionary<JointType, Joint>();
-            Action<JointType, double, double, double> add = (type, x, y, z) => j[type] = new Joint
+            Action<JointType, double, double, double> add = (type, x, y, z) => j[this.Own(type)] = new Joint
             {
-                JointType = type,
-                Position = new CameraSpacePoint { X = (float)(this.courtX + x), Y = (float)y, Z = (float)(CourtDepth + z) },
+                JointType = this.Own(type),
+                Position = new CameraSpacePoint { X = (float)(this.courtX + this.side * x), Y = (float)(this.courtRaise + y), Z = (float)(CourtDepth + z) },
                 TrackingState = TrackingState.Tracked
             };
 
@@ -543,7 +614,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 add(arm[i], 0, armOut ? ShoulderY : ShoulderY - reach[i], side * (armOut ? ShoulderZ + reach[i] : ShoulderZ + 0.04));
             add(thumb, -0.04, armOut ? ShoulderY : ShoulderY - reach[2], side * (armOut ? ShoulderZ + reach[2] : ShoulderZ + 0.04));
             add(hip, 0, -0.12, side * 0.1);
-            add(knee, -0.02, -0.5, side * 0.1);
+            add(knee, -0.02, KneeY, side * 0.1);
             add(ankle, 0, -0.9, side * 0.1);
             add(foot, -0.12, -0.94, side * 0.1);
         }

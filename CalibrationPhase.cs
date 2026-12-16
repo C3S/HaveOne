@@ -4,7 +4,7 @@
 // The two players stand facing each other and stretch out their arms. This gives their
 // arm spans and positions, from which the court is derived. Instructions on the screen
 // correct the players until everything fits:
-//   - closer together than the larger arm span:            move apart
+//   - closer together than MinDistance:                    move apart
 //   - further apart than twice the larger arm span:        move together
 //   - too close to the edge of the sensor's field of view: move to the middle / back / forward
 // When everything has been right for HoldSeconds, the court is fixed (average over that time).
@@ -50,11 +50,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
     /// <summary>
     /// The virtual court, a box in camera space (meters): it reaches from player 1 to player 2,
-    /// is as wide as the larger arm span and as high as the players can reach
+    /// is as wide as the larger arm span and begins at the height of the players' knees
     /// </summary>
     internal sealed class Court
     {
-        public Point3D FloorCenter;
+        public Point3D BottomCenter;   // middle of the lower side
         public Vector3D Axis;     // unit vector on the floor from player 1 to player 2
         public Vector3D Side;     // unit vector on the floor across
         public Vector3D Up;       // unit vector
@@ -64,12 +64,36 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         /// <summary>
         /// Point of the court; along: -1 = end of player 1, 1 = end of player 2,
-        /// across: -1 to 1 from wall to wall, height: 0 = floor, 1 = top
+        /// across: -1 to 1 from wall to wall, height: 0 = bottom, 1 = top
         /// </summary>
         public Point3D At(double along, double across, double height)
         {
-            return this.FloorCenter + this.Axis * (along * this.Length / 2) + this.Side * (across * this.Width / 2)
+            return this.BottomCenter + this.Axis * (along * this.Length / 2) + this.Side * (across * this.Width / 2)
                  + this.Up * (height * this.Height);
+        }
+
+        /// <summary>
+        /// Picture of a point from a virtual camera straight in front of the middle of the long
+        /// side of the court, as close as possible so that the court just fits into an area of the
+        /// screen. Unlike in the picture of the sensor, the court is never tilted or seen from the side.
+        /// The camera is on the far side from the sensor and looks towards it, as the players
+        /// do when they look at the screen. The sensor's picture is a mirror image: there, the arm
+        /// nearer to the screen is in front, so that a player's left arm looks like the right one.
+        /// </summary>
+        public Point FromBehind(Point3D p, Rect area)
+        {
+            const double FocalLength = 365;   // as the depth camera, pixels
+            const double MinDepth = 0.2;      // for somebody walking past the virtual camera
+
+            // player 2 stays on the side of the screen where the sensor sees them
+            Vector3D right = this.Axis.X >= 0 ? this.Axis : -this.Axis;
+            Vector3D away = Vector3D.CrossProduct(this.Up, right);   // towards the sensor
+            double toFrontSide = FocalLength * Math.Max(this.Length / area.Width, this.Height / area.Height);
+
+            Vector3D d = p - this.At(0, 0, 0.5);
+            double depth = Math.Max(MinDepth, toFrontSide + this.Width / 2 + Vector3D.DotProduct(d, away));
+            return new Point(area.X + area.Width / 2 + FocalLength * Vector3D.DotProduct(d, right) / depth,
+                             area.Y + area.Height / 2 - FocalLength * Vector3D.DotProduct(d, this.Up) / depth);
         }
     }
 
@@ -77,6 +101,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     {
         private const double HoldSeconds = 2.0;          // everything has to be right this long
         private const double DoneSeconds = 4;            // how long the finished court is shown before the game starts
+        private const double MinDistance = 1.5;          // smallest distance of the players, meters
         private const double MaxDistanceFactor = 2.0;    // largest distance of the players, in arm spans
         private const double DistanceTolerance = 0.05;   // meters, once the countdown is running
 
@@ -92,6 +117,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // --- outstretched arm ---
         private const double StraightArm = 0.88;         // shoulder to wrist, as a part of the arm length
         private const double LevelArm = 0.35;            // largest rise or fall, as a part of the arm length
+
+        // --- height of the court. It is measured at the players, not from the sensor's floor plane:
+        // the sensor may take a table for the floor or not see the floor at all ---
+        private const double MaxHeight = 1.5;            // meters; from the knees (0.5 m) to 2 m above the floor
+        private const double MinHeight = 0.8;
+        private const double ShoulderToKnee = 0.52;      // in arm spans, for hidden knees
+        private const double HandReach = 0.35;           // raised hand above the shoulders, in arm spans
+        private const double UsualSpan = 1.7;            // as long as the arm span is unknown
 
         private const double MessageDelay = 0.3;         // a new instruction has to be due this long, against flicker
 
@@ -166,8 +199,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Advances the calibration by one frame
         /// </summary>
         /// <param name="players">the two players</param>
-        /// <param name="floor">floor plane of the body frame (normal = up, W = height of the sensor), all 0 if unknown</param>
-        public void Update(double dt, PlayerPose[] players, Vector4 floor)
+        /// <param name="up">unit vector, see UpFrom</param>
+        public void Update(double dt, PlayerPose[] players, Vector3D up)
         {
             dt = Math.Max(0, Math.Min(0.1, dt));
             if (this.Court != null)
@@ -175,12 +208,6 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.doneSeconds += dt;
                 return;
             }
-
-            var up = new Vector3D(floor.X, floor.Y, floor.Z);
-            bool floorKnown = up.Length > 0.5;
-            if (!floorKnown)
-                up = new Vector3D(0, 1, 0);
-            up.Normalize();
 
             string[] note = { "", "" };
             string main = this.Check(players, up, note);
@@ -196,9 +223,45 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.heldSeconds += dt;
-            this.AddSample(players, up, floorKnown, floor.W);
+            this.AddSample(players, up);
             if (this.heldSeconds >= HoldSeconds)
                 this.Court = this.BuildCourt();
+        }
+
+        /// <summary>
+        /// Upward direction in camera space from the floor plane of a body frame. Only the tilt
+        /// up or down is taken from it: the sensor stands level from side to side, but the plane
+        /// it reports is often off by some degrees, and the court would be crooked.
+        /// </summary>
+        /// <param name="floor">normal = up, all 0 if unknown</param>
+        public static Vector3D UpFrom(Vector4 floor)
+        {
+            const double MinUpright = 0.8;   // a steeper plane is no floor: the sensor cannot be tilted that far
+            var up = new Vector3D(0, floor.Y, floor.Z);
+            if (up.Length < 0.5)
+                return new Vector3D(0, 1, 0);
+            up.Normalize();
+            return up.Y < MinUpright ? new Vector3D(0, 1, 0) : up;
+        }
+
+        /// <summary>
+        /// Height of a player's knees in camera space, along the upward direction; hidden knees
+        /// are estimated from the shoulders
+        /// </summary>
+        public double KneeLevel(int p, PlayerPose pose, Vector3D up)
+        {
+            double level = double.MaxValue;
+            foreach (JointType knee in new[] { JointType.KneeLeft, JointType.KneeRight })
+            {
+                // the lower one: the other may be raised
+                if (pose.IsTracked(knee))
+                    level = Math.Min(level, Vector3D.DotProduct((Vector3D)pose[knee], up));
+            }
+
+            if (level != double.MaxValue)
+                return level;
+            double span = this.spans[p] > 0 ? this.spans[p] : UsualSpan;
+            return Vector3D.DotProduct((Vector3D)pose[JointType.SpineShoulder], up) - ShoulderToKnee * span;
         }
 
         // ---------------------------------------------------------------------
@@ -244,7 +307,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.distance = between.Length;
 
             double span = this.LargerSpan, tolerance = this.samples > 0 ? DistanceTolerance : 0;
-            bool tooClose = span > 0 && this.distance < span - tolerance;
+            bool tooClose = this.distance < MinDistance - tolerance;
             bool tooFar = span > 0 && this.distance > MaxDistanceFactor * span + tolerance;
 
             bool atSide = false;
@@ -401,26 +464,22 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.sumReach = this.sumSpan = 0;
         }
 
-        private void AddSample(PlayerPose[] players, Vector3D up, bool floorKnown, double sensorHeight)
+        private void AddSample(PlayerPose[] players, Vector3D up)
         {
-            var onFloor = new Point3D[2];
-            double reach = 0;
+            var atKnees = new Vector3D[2];
+            double reach = double.MaxValue;   // from the knees to the raised hand, of the one who reaches less high
             for (int p = 0; p < 2; p++)
             {
-                Point3D body = players[p][JointType.SpineMid];
-                Vector3D shoulder = (Vector3D)players[p][JointType.SpineShoulder];
-
-                // without a floor plane: the shoulders are about 0.8 arm spans above the floor
-                double bodyHeight = floorKnown
-                    ? Vector3D.DotProduct((Vector3D)body, up) + sensorHeight
-                    : 0.8 * this.spans[p] - Vector3D.DotProduct(shoulder - (Vector3D)body, up);
-                onFloor[p] = body - up * bodyHeight;
-                reach = Math.Max(reach, Vector3D.DotProduct(shoulder - (Vector3D)onFloor[p], up) + this.spans[p] / 2);
+                var body = (Vector3D)players[p][JointType.SpineMid];
+                double knees = this.KneeLevel(p, players[p], up);
+                double shoulders = Vector3D.DotProduct((Vector3D)players[p][JointType.SpineShoulder], up);
+                atKnees[p] = body + up * (knees - Vector3D.DotProduct(body, up));
+                reach = Math.Min(reach, shoulders + HandReach * this.spans[p] - knees);
             }
 
             this.samples++;
-            this.sumPosition1 += (Vector3D)onFloor[0];
-            this.sumPosition2 += (Vector3D)onFloor[1];
+            this.sumPosition1 += atKnees[0];
+            this.sumPosition2 += atKnees[1];
             this.sumUp += up;
             this.sumReach += reach;
             this.sumSpan += this.LargerSpan;
@@ -438,13 +497,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             return new Court
             {
-                FloorCenter = (Point3D)((one + two) / 2),
+                BottomCenter = (Point3D)((one + two) / 2),
                 Axis = axis,
                 Side = Vector3D.CrossProduct(axis, up),
                 Up = up,
                 Length = length,
                 Width = this.sumSpan / this.samples,
-                Height = this.sumReach / this.samples
+                Height = Math.Max(MinHeight, Math.Min(MaxHeight, this.sumReach / this.samples))
             };
         }
 
@@ -457,18 +516,18 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.Court != null)
             {
                 this.DrawCourt(dc, players);
-                this.DrawCentered(dc, "SPIELFELD STEHT!", Neon.Heading, 14, Neon.Green, 10, true);
+                this.DrawCentered(dc, "SPIELFELD STEHT!", Neon.Heading, 19, Neon.Green, 4, true);
                 string size = string.Format(CultureInfo.GetCultureInfo("de-DE"), "{0:F2} m lang, {1:F2} m breit, {2:F2} m hoch",
                                             this.Court.Length, this.Court.Width, this.Court.Height);
-                this.DrawCentered(dc, size, Neon.Body, 9, Neon.White, 32, false);
+                this.DrawCentered(dc, size, Neon.Body, 13, Neon.White, 30, false);
                 int rest = (int)Math.Ceiling(Math.Max(0, DoneSeconds - this.doneSeconds));
-                this.DrawCentered(dc, "Das Spiel beginnt in " + rest + " s", Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.height - 24, false);
+                this.DrawCentered(dc, "Das Spiel beginnt in " + rest + " s", Neon.Body, 11, Neon.WithAlpha(Neon.White, 200), this.height - 26, false);
                 return;
             }
 
-            this.DrawCentered(dc, "SPIELFELD EINRICHTEN", Neon.Heading, 9, Neon.Green, 8, true);
+            this.DrawCentered(dc, "SPIELFELD EINRICHTEN", Neon.Heading, 12, Neon.Green, 6, true);
             bool right = this.samples > 0;
-            double bottom = this.DrawCentered(dc, this.message, Neon.Heading, 14, right ? Neon.Green : Neon.White, 24, true);
+            double bottom = this.DrawCentered(dc, this.message, Neon.Heading, 20, right ? Neon.Green : Neon.White, 24, true);
 
             // countdown
             if (right)
@@ -483,8 +542,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.distance > 0 && this.LargerSpan > 0)
             {
                 string numbers = string.Format(CultureInfo.GetCultureInfo("de-DE"), "Abstand {0:F2} m, richtig sind {1:F2} bis {2:F2} m",
-                                               this.distance, this.LargerSpan, MaxDistanceFactor * this.LargerSpan);
-                this.DrawCentered(dc, numbers, Neon.Body, 8, Neon.WithAlpha(Neon.White, 200), this.height - 24, false);
+                                               this.distance, MinDistance, MaxDistanceFactor * this.LargerSpan);
+                this.DrawCentered(dc, numbers, Neon.Body, 12, Neon.WithAlpha(Neon.White, 220), this.height - 27, false);
             }
         }
 
@@ -493,7 +552,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private void DrawNotes(DrawingContext dc, PlayerPose[] players)
         {
-            const double NoteWidth = 170;
+            const double NoteWidth = 240;
             bool swapped = this.screenX[0] > this.screenX[1];
             for (int p = 0; p < 2; p++)
             {
@@ -503,7 +562,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 bool leftHalf = (p == 0) != swapped;
                 double min = leftHalf ? 6 : this.width / 2 + 3, max = leftHalf ? this.width / 2 - 3 - NoteWidth : this.width - 6 - NoteWidth;
                 double x = Math.Max(min, Math.Min(max, this.screenX[p] - NoteWidth / 2));
-                var text = Neon.Text("SPIELER " + (p + 1) + "\n" + this.notes[p], Neon.Heading, 9, players[p].Color, NoteWidth, TextAlignment.Center);
+                var text = Neon.Text("SPIELER " + (p + 1) + "\n" + this.notes[p], Neon.Heading, 14, players[p].Color, NoteWidth, TextAlignment.Center);
                 double y = this.height - 34 - text.Height;
                 dc.DrawRectangle(Neon.Brush(Colors.Black, 170), null, new Rect(x, y - 2, NoteWidth, text.Height + 4));
                 Neon.DrawText(dc, text, new Point(x, y), players[p].Color);
@@ -531,7 +590,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.DrawEdge(dc, this.Court.At(1, across[i], level[i]), this.Court.At(1, across[j], level[j]), players[1].Color, 1.6);
             }
 
-            // center line on the floor
+            // center line on the floor of the court
             this.DrawEdge(dc, this.Court.At(0, -1, 0), this.Court.At(0, 1, 0), Neon.White, 1);
         }
 
