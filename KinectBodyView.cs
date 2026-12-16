@@ -84,6 +84,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private List<Color> bodyColors;
 
         /// <summary>
+        /// Arm stretched out sideways: least horizontal distance and largest vertical distance
+        /// between shoulder and hand, in torso lengths
+        /// </summary>
+        private const double ArmOutLength = 0.75;
+        private const double ArmOutHeight = 0.3;
+
+        /// <summary>
         /// Initializes a new instance of the KinectBodyView class
         /// </summary>
         /// <param name="kinectSensor">Active instance of the KinectSensor</param>
@@ -262,7 +269,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             // --- update ---
             var tracked = new List<Tuple<Body, Dictionary<JointType, Point>>>();
-            var bodyInfo = new List<Tuple<ulong, double, Color>>();
+            var people = new List<TrackedPerson>();
             for (int i = 0; i < bodies.Length; i++)
             {
                 Body body = bodies[i];
@@ -271,7 +278,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 Dictionary<JointType, Point> jointPoints = this.MapJoints(body);
                 tracked.Add(Tuple.Create(body, jointPoints));
-                bodyInfo.Add(Tuple.Create(body.TrackingId, jointPoints[JointType.SpineMid].X, this.bodyColors[i]));
+                people.Add(new TrackedPerson
+                {
+                    TrackingId = body.TrackingId,
+                    X = jointPoints[JointType.SpineMid].X,
+                    Color = this.bodyColors[i],
+                    LeftArmUp = IsArmUp(body, jointPoints, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.HandLeft),
+                    RightArmUp = IsArmUp(body, jointPoints, JointType.ShoulderRight, JointType.ElbowRight, JointType.HandRight),
+                    ArmsOut = AreArmsOut(body, jointPoints)
+                });
             }
 
             // test aid: simulated player 2 (F2), fed in like a tracked body
@@ -280,11 +295,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 this.Simulation.Update(now, dt, this.phase);
                 simJoints = this.Simulation.Joints();
-                bodyInfo.Add(Tuple.Create(SimulatedPlayer.Id, simJoints[JointType.SpineMid].X, SimulatedPlayer.BodyColor));
+                people.Add(new TrackedPerson
+                {
+                    TrackingId = SimulatedPlayer.Id,
+                    X = simJoints[JointType.SpineMid].X,
+                    Color = SimulatedPlayer.BodyColor,
+                    RightArmUp = simJoints[JointType.HandRight].Y < simJoints[JointType.Head].Y
+                });
             }
 
-            // who is player 1 / 2 (fixed per TrackingId); only players can grab logos
-            this.phase.UpdatePlayers(now, bodyInfo);
+            // who is player 1 / 2 (chosen by raising an arm, fixed per TrackingId); only players can grab logos
+            this.phase.UpdatePlayers(now, people);
 
             foreach (var t in tracked)
             {
@@ -339,6 +360,44 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 // prevent drawing outside of our render area
                 this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
             }
+        }
+
+        /// <summary>
+        /// Whether an arm is raised: hand above the head. A hand the sensor only guesses (e.g.
+        /// above the field of view) counts if the elbow is seen above the shoulder.
+        /// </summary>
+        private static bool IsArmUp(Body body, IDictionary<JointType, Point> points, JointType shoulder, JointType elbow, JointType hand)
+        {
+            Func<JointType, bool> tracked = Tracked(body);
+            if (!tracked(JointType.Head) || !IsValid(points[hand]) || points[hand].Y >= points[JointType.Head].Y)
+                return false;
+            return tracked(hand) || (tracked(elbow) && points[elbow].Y < points[shoulder].Y);
+        }
+
+        /// <summary>
+        /// Whether both arms are stretched out sideways: each hand about at shoulder height and
+        /// far out on its own side, measured by the length of the torso
+        /// </summary>
+        private static bool AreArmsOut(Body body, IDictionary<JointType, Point> points)
+        {
+            Func<JointType, bool> tracked = Tracked(body);
+            if (!tracked(JointType.SpineShoulder) || !tracked(JointType.SpineMid))
+                return false;
+
+            // SpineShoulder to SpineMid is about half the torso; hips may be out of view
+            double torso = 2 * (points[JointType.SpineMid] - points[JointType.SpineShoulder]).Length;
+            Vector left, right;
+            return IsArmOut(tracked, points, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.HandLeft, torso, out left)
+                && IsArmOut(tracked, points, JointType.ShoulderRight, JointType.ElbowRight, JointType.HandRight, torso, out right)
+                && left.X * right.X < 0;
+        }
+
+        private static bool IsArmOut(Func<JointType, bool> tracked, IDictionary<JointType, Point> points,
+                                     JointType shoulder, JointType elbow, JointType hand, double torso, out Vector arm)
+        {
+            arm = points[hand] - points[shoulder];
+            return IsValid(points[hand]) && (tracked(hand) || tracked(elbow))
+                && Math.Abs(arm.X) > ArmOutLength * torso && Math.Abs(arm.Y) < ArmOutHeight * torso;
         }
 
         /// <summary>
@@ -534,7 +593,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 double nearestDist = double.MaxValue;
                 foreach (var assembly in this.phase.Assemblies)
                 {
-                    if (assembly.GrabbedBy != null || !this.phase.CanGrab(assembly))
+                    if (assembly.GrabbedBy != null || !this.phase.CanGrab(assembly, trackingId))
                         continue;
                     double dist = (assembly.Center - handPosition).Length;
                     if (dist < assembly.Size / 2 + GrabTolerance && dist < nearestDist)
@@ -611,7 +670,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             foreach (HandGrab grab in this.handGrabs.Values)
             {
-                if (grab.Target != null && !this.phase.CanGrab(grab.Target))
+                if (grab.Target != null && !this.phase.CanGrab(grab.Target, grab.TrackingId))
                 {
                     grab.Target.GrabbedBy = null;
                     grab.Target = null;

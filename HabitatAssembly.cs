@@ -7,6 +7,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using System;
     using System.Collections.Generic;
     using System.Windows;
+    using System.Windows.Media;
     using System.Windows.Media.Imaging;
     using System.Xml.Linq;
 
@@ -46,6 +47,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Hand currently holding the logo, null if free
         /// </summary>
         public HandGrab GrabbedBy = null;
+
+        /// <summary>
+        /// Player (0, 1) who holds the logo or held it last; -1 once it floats in the middle again
+        /// </summary>
+        public int Holder = -1;
 
         /// <summary>
         /// Time (ms, phase clock) when the logo was last let go
@@ -93,6 +99,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             return result;
         }
+    }
+
+    /// <summary>
+    /// What the phase needs to know about a tracked body in one frame
+    /// </summary>
+    internal sealed class TrackedPerson
+    {
+        public ulong TrackingId;
+        public double X;                  // horizontal position, depth space
+        public Color Color;               // wire frame color; first choice for the player color
+        public bool LeftArmUp;            // hand above the head
+        public bool RightArmUp;
+        public bool ArmsOut;              // both arms stretched out sideways
     }
 
     /// <summary>

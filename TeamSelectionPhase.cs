@@ -3,19 +3,27 @@
 //
 // The screen (depth space, 512 x 424) is split into thirds:
 //   left third   - area of player 1
-//   middle third - the logos of all assemblies float around here
+//   middle third - the logos of all assemblies float around here, in a frame that leaves
+//                  out the top (headline) and bottom (instructions) eighth, where hands
+//                  are hard to track
 //   right third  - area of player 2
+// People become player 1 by raising the left arm, player 2 by raising the right arm, and
+// leave by raising both; stretching both arms out sideways changes the player's color. Everyone else is a spectator.
 // A player grabs a logo in the middle and drags it into their own third. There the
 // info text of the assembly is shown and, at the outer edge, a "Team wählen" zone
-// appears. Dropping the logo on that zone (or holding it there for a moment) makes
+// appears. Let go elsewhere in the area, the logo snaps to a place beside the zone and
+// stays there for a while for reading, then drifts back to the middle.
+// Dropping the logo on the zone (or holding it there for a moment) makes
 // the player a member of that team: the info disappears and the logo stays in the
 // player's area with a check mark. Picking the chosen logo up again gives up the
-// choice, as long as not both players have chosen. When both players have chosen,
+// choice, as long as not both players have chosen. Players only act for themselves: in
+// the other player's area a logo shows no info, cannot be chosen and drifts back to the
+// middle as soon as it is let go. When both players have chosen,
 // the match starts (phase 2, not implemented yet: a placeholder banner is shown,
 // then it starts over).
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
-// color is the color of the wire frame of the person standing on that side.
+// color is also the color of their wire frame.
 //------------------------------------------------------------------------------
 
 namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
@@ -42,27 +50,47 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double LogoForce = 60;      // units/s² at contact
         private const double Spacing = 1.12;      // logos keep apart like circles slightly larger than their edge length, so corners rarely touch
         private const double ReturnSpeed = 60;    // free logo in a player area drifting back to the middle
-        private const long ReturnDelayMs = 4000;  // ... after it has been lying there this long
+        private const long ReturnDelayMs = 8000;  // ... after it has been lying there this long (time to read the info)
+        private const double SnapRate = 8;        // how fast a logo let go in the own area snaps to its place beside the zone, 1/s
 
         // --- selection ---
         private const double DwellToSelectSeconds = 1.0;
         private const long PlayerAbsentResetMs = 5000;  // a chosen team is given up when the player is gone this long
-        private const long TakeOverMs = 1000;           // another body may take over a lost player's slot after this
+        private const long TakeOverMs = 1000;           // somebody else may take over a lost player's slot after this
+        private const long GestureHoldMs = 600;         // arms have to be up (or stretched out) this long
+        private const long GestureRestMs = 200;         // arms have to be at rest this long before the next gesture
+        private const double ReacquireRange = 60;       // a lost player is recognized again within this distance
         private const long ReadyDurationMs = 10000;     // placeholder for phase 2
 
         private enum State { Selecting, Ready }
+
+        [Flags]
+        private enum Arms { None = 0, Left = 1, Right = 2, Both = 3, Out = 4 }
+
+        private sealed class GestureTrack
+        {
+            public long FirstSeenMs;
+            public Arms Arms;
+            public long SinceMs;
+            public bool Armed;   // the arms have been at rest since the last gesture that had an effect
+        }
 
         private readonly List<HabitatAssembly> assemblies;
         private readonly double width;
         private readonly double height;
         private readonly double third;
+        private readonly double middleTop;      // frame of the floating logos
+        private readonly double middleBottom;
         private readonly Random random = new Random();
 
         private readonly HabitatAssembly[] selection = new HabitatAssembly[2];
         private readonly long[] lastSeenMs = new long[2];
         private readonly Color[] playerColors = { Neon.Idle, Neon.Idle };
+        private readonly Color[] chosenColors = { Neon.Idle, Neon.Idle };   // kept while the player is lost for a moment
         private readonly bool[] playerPresent = new bool[2];
         private readonly ulong[] playerIds = new ulong[2];   // TrackingId bound to each player, 0 = free
+        private readonly double[] lastX = new double[2];
+        private readonly Dictionary<ulong, GestureTrack> gestures = new Dictionary<ulong, GestureTrack>();
         private State state = State.Selecting;
         private readonly DashStyle zoneDash = new DashStyle(new double[] { 3, 2 }, 0);
         private long readySinceMs;
@@ -73,18 +101,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.width = width;
             this.height = height;
             this.third = width / 3;
+            this.middleTop = height / 8;
+            this.middleBottom = height * 7 / 8;
             this.zoneDash.Freeze();
 
             // start on a loose grid in the middle third, so the logos do not begin in a heap
             int columns = Math.Max(1, (int)(this.third / (FloatSize * 1.35)));
             int rows = (assemblies.Count + columns - 1) / columns;
-            double cellW = this.third / columns, cellH = this.height / Math.Max(1, rows);
+            double cellW = this.third / columns, cellH = (this.middleBottom - this.middleTop) / Math.Max(1, rows);
             for (int i = 0; i < assemblies.Count; i++)
             {
                 HabitatAssembly a = assemblies[i];
                 a.Size = a.TargetSize = FloatSize;
                 a.Center = new Point(this.third + (i % columns + 0.5) * cellW + (this.random.NextDouble() - 0.5) * 4,
-                                     (i / columns + 0.5) * cellH + (this.random.NextDouble() - 0.5) * 4);
+                                     this.middleTop + (i / columns + 0.5) * cellH + (this.random.NextDouble() - 0.5) * 4);
                 a.Velocity = this.RandomDrift();
             }
         }
@@ -100,13 +130,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Whether a hand may pick up this logo right now
+        /// Whether a hand of this body may pick up (or keep holding) this logo right now
         /// </summary>
-        public bool CanGrab(HabitatAssembly a)
+        public bool CanGrab(HabitatAssembly a, ulong trackingId)
         {
-            // a chosen team logo may be picked up again to change one's mind,
-            // as long as not both players have chosen (state Ready)
-            return this.state == State.Selecting;
+            // a chosen team logo may be picked up again to change one's mind, as long as not
+            // both players have chosen (state Ready), but only by the player who chose it
+            return this.state == State.Selecting && (!a.IsSelected || a.SelectedBy == this.PlayerOf(trackingId));
         }
 
         /// <summary>
@@ -117,13 +147,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             a.ReleasedMs = nowMs;
             a.DwellSeconds = 0;
 
-            for (int p = 0; p < 2; p++)
+            if (this.IsOnOwnZone(a))
             {
-                if (this.ZoneVisible(p) && this.SelectZone(p).Contains(a.Center))
-                {
-                    this.Select(p, a, nowMs);
-                    return;
-                }
+                this.Select(a.Holder, a, nowMs);
+                return;
             }
 
             if (a.Velocity.Length < DriftMinSpeed)
@@ -132,77 +159,187 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         /// <summary>
         /// Assigns tracked bodies to the two player slots, once per frame before the hands are
-        /// processed. A slot is bound to one TrackingId and keeps it while that body is tracked,
-        /// wherever it walks; the two slots never share a body, so each player has exactly one
-        /// wire frame and the two players always have different colors (the colors of their
-        /// bodies, which differ by body index).
-        /// A free slot takes the unassigned body on its side (left/right half) that stands
-        /// nearest to the middle of the player area. If the slot's body is lost, the slot goes
-        /// grey; another body on that side takes it over at once (e.g. the same person tracked
-        /// again with a new id), otherwise it is freed after PlayerAbsentResetMs.
+        /// processed. People choose their slot with a gesture, held for GestureHoldMs:
+        /// left arm up = player 1, right arm up = player 2, both arms up = leave the game,
+        /// both arms stretched out = next player color (once per gesture).
+        /// A slot is bound to one TrackingId and keeps it while that body is tracked, wherever
+        /// it walks; an occupied slot cannot be taken. A player raising one arm stays the same
+        /// player (it is just reaching up), and gestures with both arms do not count while holding a logo.
+        /// If the slot's body is lost, the slot goes grey. A body newly tracked near that place
+        /// takes it over without a gesture (the same person with a new id); anyone else may
+        /// take it with the gesture after TakeOverMs; it is freed after PlayerAbsentResetMs.
         /// </summary>
-        /// <param name="bodies">TrackingId, horizontal position (depth space) and wire frame color of each tracked body</param>
-        public void UpdatePlayers(long nowMs, IList<Tuple<ulong, double, Color>> bodies)
+        public void UpdatePlayers(long nowMs, IList<TrackedPerson> people)
         {
+            this.UpdateGestures(nowMs, people);
+
             for (int p = 0; p < 2; p++)
             {
                 this.playerPresent[p] = false;
+                this.playerColors[p] = Neon.Idle;
                 if (this.playerIds[p] == 0)
                     continue;
-                foreach (var b in bodies)
+
+                TrackedPerson player = null;
+                foreach (var person in people)
                 {
-                    if (b.Item1 == this.playerIds[p])
-                    {
-                        this.playerPresent[p] = true;
-                        this.lastSeenMs[p] = nowMs;
-                        this.playerColors[p] = b.Item3;
-                    }
+                    if (person.TrackingId == this.playerIds[p])
+                        player = person;
                 }
+
+                // lost: the same person may be back with a new id
+                for (int i = 0; i < people.Count && player == null; i++)
+                {
+                    if (this.PlayerOf(people[i].TrackingId) < 0
+                        && this.gestures[people[i].TrackingId].FirstSeenMs > this.lastSeenMs[p]
+                        && Math.Abs(people[i].X - this.lastX[p]) < ReacquireRange)
+                        player = people[i];
+                }
+
+                if (player != null)
+                    this.Bind(p, player, nowMs);
+                else if (nowMs - this.lastSeenMs[p] > PlayerAbsentResetMs)
+                    this.playerIds[p] = 0;
             }
 
-            for (int p = 0; p < 2; p++)
+            foreach (var person in people)
             {
-                if (this.playerPresent[p])
+                GestureTrack track = this.gestures[person.TrackingId];
+                if (!track.Armed || track.Arms == Arms.None || nowMs - track.SinceMs < GestureHoldMs)
                     continue;
 
-                // the player's body was lost only a moment ago: wait for it, so a spectator
-                // on this side does not snatch the slot during a short tracking drop-out
-                if (this.playerIds[p] != 0 && nowMs - this.lastSeenMs[p] < TakeOverMs)
+                int player = this.PlayerOf(person.TrackingId);
+                if (track.Arms == Arms.Both)
                 {
-                    this.playerColors[p] = Neon.Idle;
-                    continue;
-                }
-
-                // take over: the nearest unassigned body on this side
-                double areaMid = this.AreaLeft(p) + this.third / 2, best = double.MaxValue;
-                Tuple<ulong, double, Color> candidate = null;
-                foreach (var b in bodies)
-                {
-                    if (b.Item1 == this.playerIds[0] || b.Item1 == this.playerIds[1])
-                        continue;
-                    if ((b.Item2 < this.width / 2 ? 0 : 1) != p)
-                        continue;
-                    if (Math.Abs(b.Item2 - areaMid) < best)
+                    if (player >= 0 && !this.IsHolding(person.TrackingId))
                     {
-                        best = Math.Abs(b.Item2 - areaMid);
-                        candidate = b;
+                        this.Leave(player, nowMs);
+                        track.Armed = false;
                     }
                 }
-
-                if (candidate != null)
+                else if (track.Arms == Arms.Out)
                 {
-                    this.playerIds[p] = candidate.Item1;
-                    this.playerPresent[p] = true;
-                    this.lastSeenMs[p] = nowMs;
-                    this.playerColors[p] = candidate.Item3;
+                    if (player >= 0 && !this.IsHolding(person.TrackingId))
+                    {
+                        this.chosenColors[player] = this.playerColors[player] = this.NextColor(player);
+                        track.Armed = false;
+                    }
                 }
-                else
+                else if (player < 0)
                 {
-                    this.playerColors[p] = Neon.Idle;
-                    if (this.playerIds[p] != 0 && nowMs - this.lastSeenMs[p] > PlayerAbsentResetMs)
-                        this.playerIds[p] = 0;
+                    int slot = track.Arms == Arms.Left ? 0 : 1;
+                    if (this.playerIds[slot] == 0 || (!this.playerPresent[slot] && nowMs - this.lastSeenMs[slot] > TakeOverMs))
+                    {
+                        // a new player does not inherit the choice of the previous one
+                        if (this.state == State.Selecting)
+                            this.ClearPlayer(slot, nowMs);
+                        this.chosenColors[slot] = person.Color;
+                        if (this.playerIds[1 - slot] != 0 && this.chosenColors[1 - slot] == person.Color)
+                            this.chosenColors[slot] = this.NextColor(slot);
+                        this.Bind(slot, person, nowMs);
+                        track.Armed = false;
+                    }
                 }
             }
+        }
+
+        /// <summary>
+        /// Keeps track of how long each person has been holding up which arms
+        /// </summary>
+        private void UpdateGestures(long nowMs, IList<TrackedPerson> people)
+        {
+            var gone = new List<ulong>(this.gestures.Keys);
+            foreach (var person in people)
+            {
+                gone.Remove(person.TrackingId);
+
+                GestureTrack track;
+                if (!this.gestures.TryGetValue(person.TrackingId, out track))
+                {
+                    track = new GestureTrack { FirstSeenMs = nowMs, SinceMs = nowMs };
+                    this.gestures[person.TrackingId] = track;
+                }
+
+                Arms arms = (person.LeftArmUp ? Arms.Left : Arms.None) | (person.RightArmUp ? Arms.Right : Arms.None);
+                if (arms == Arms.None && person.ArmsOut)
+                    arms = Arms.Out;
+                if (arms != track.Arms)
+                {
+                    track.Arms = arms;
+                    track.SinceMs = nowMs;
+                }
+
+                if (arms == Arms.None && nowMs - track.SinceMs >= GestureRestMs)
+                    track.Armed = true;
+            }
+
+            foreach (ulong id in gone)
+                this.gestures.Remove(id);
+        }
+
+        private void Bind(int player, TrackedPerson person, long nowMs)
+        {
+            this.playerIds[player] = person.TrackingId;
+            this.playerPresent[player] = true;
+            this.playerColors[player] = this.chosenColors[player];
+            this.lastSeenMs[player] = nowMs;
+            this.lastX[player] = person.X;
+        }
+
+        /// <summary>
+        /// The color after the player's current one, skipping that of the other player
+        /// </summary>
+        private Color NextColor(int player)
+        {
+            Color[] colors = Neon.BodyColors;
+            int next = Array.IndexOf(colors, this.chosenColors[player]) + 1;
+            if (this.playerIds[1 - player] != 0 && colors[next % colors.Length] == this.chosenColors[1 - player])
+                next++;
+            return colors[next % colors.Length];
+        }
+
+        /// <summary>
+        /// A player leaves the game; if both teams were already chosen, the match is off
+        /// </summary>
+        private void Leave(int player, long nowMs)
+        {
+            this.state = State.Selecting;
+            this.ClearPlayer(player, nowMs);
+            this.playerIds[player] = 0;
+            this.playerPresent[player] = false;
+            this.playerColors[player] = Neon.Idle;
+        }
+
+        /// <summary>
+        /// Gives up the player's team and sends the logos lying in the area back to the middle
+        /// </summary>
+        private void ClearPlayer(int player, long nowMs)
+        {
+            this.Unselect(player, nowMs);
+            foreach (var a in this.assemblies)
+            {
+                if (a.Holder == player && a.GrabbedBy == null)
+                    a.Holder = -1;
+            }
+        }
+
+        private bool IsHolding(ulong trackingId)
+        {
+            foreach (var a in this.assemblies)
+            {
+                if (a.GrabbedBy != null && a.GrabbedBy.TrackingId == trackingId)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Whether nobody is bound to this player slot
+        /// </summary>
+        public bool IsFree(int player)
+        {
+            return this.playerIds[player] == 0;
         }
 
         /// <summary>
@@ -264,6 +401,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             foreach (var a in this.assemblies)
             {
+                if (a.GrabbedBy != null)
+                {
+                    int holder = this.PlayerOf(a.GrabbedBy.TrackingId);
+                    if (holder >= 0)
+                        a.Holder = holder;
+                }
+
                 if (this.state == State.Selecting && a.IsSelected && a.GrabbedBy != null)
                 {
                     // "Hmm, lieber doch ein anderes Team": picking up the chosen logo gives up
@@ -275,13 +419,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 if (a.IsSelected)
                 {
-                    Point slot = this.SelectedSlot(a.SelectedBy);
+                    Point slot = this.AreaSlot(a.SelectedBy);
                     a.Center += (slot - a.Center) * Math.Min(1, dt * 5);
                     a.TargetSize = SelectedSize;
                 }
                 else if (a.GrabbedBy != null)
                 {
-                    a.TargetSize = this.PlayerAt(a.Center.X) >= 0 ? AreaSize : FloatSize;
+                    a.TargetSize = this.IsInOwnArea(a) ? AreaSize : FloatSize;
                     this.UpdateDwell(a, dt, nowMs);
                 }
                 else
@@ -289,13 +433,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     int p = this.PlayerAt(a.Center.X);
                     if (p < 0)
                     {
+                        a.Holder = -1;
                         a.TargetSize = FloatSize;
                         this.Drift(a, dt);
                     }
                     else
                     {
-                        a.TargetSize = AreaSize;
-                        if (nowMs - a.ReleasedMs > ReturnDelayMs)
+                        a.TargetSize = this.IsInOwnArea(a) ? AreaSize : FloatSize;
+                        if (this.MayRest(a) && nowMs - a.ReleasedMs <= ReturnDelayMs)
+                            a.Center += (this.RestSlot(p) - a.Center) * Math.Min(1, dt * SnapRate);
+                        else
                             a.Center = new Point(a.Center.X + (p == 0 ? 1 : -1) * ReturnSpeed * dt, a.Center.Y);
                     }
                 }
@@ -312,18 +459,52 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private void UpdateDwell(HabitatAssembly a, double dt, long nowMs)
         {
-            for (int p = 0; p < 2; p++)
+            if (!this.IsOnOwnZone(a))
             {
-                if (this.ZoneVisible(p) && this.SelectZone(p).Contains(a.Center))
-                {
-                    a.DwellSeconds += dt;
-                    if (a.DwellSeconds >= DwellToSelectSeconds)
-                        this.Select(p, a, nowMs);
-                    return;
-                }
+                a.DwellSeconds = 0;
+                return;
             }
 
-            a.DwellSeconds = 0;
+            a.DwellSeconds += dt;
+            if (a.DwellSeconds >= DwellToSelectSeconds)
+                this.Select(a.Holder, a, nowMs);
+        }
+
+        /// <summary>
+        /// Whether the logo is in the area of the player who holds it or held it last
+        /// </summary>
+        private bool IsInOwnArea(HabitatAssembly a)
+        {
+            return a.Holder >= 0 && this.PlayerAt(a.Center.X) == a.Holder;
+        }
+
+        /// <summary>
+        /// Whether the logo is on the visible selection zone of the player who holds it or
+        /// held it last; nobody can choose a team for the other player
+        /// </summary>
+        private bool IsOnOwnZone(HabitatAssembly a)
+        {
+            return this.IsInOwnArea(a) && this.ZoneVisible(a.Holder) && this.SelectZone(a.Holder).Contains(a.Center);
+        }
+
+        /// <summary>
+        /// Whether a free logo may stay in a player area for reading: only in the area of the
+        /// player who put it there, while that player has no team yet, and only the latest one
+        /// (there is room for one logo beside the zone)
+        /// </summary>
+        private bool MayRest(HabitatAssembly a)
+        {
+            if (!this.IsInOwnArea(a) || this.selection[a.Holder] != null)
+                return false;
+
+            foreach (var b in this.assemblies)
+            {
+                if (b != a && b.GrabbedBy == null && !b.IsSelected && b.Holder == a.Holder
+                    && this.IsInOwnArea(b) && b.ReleasedMs > a.ReleasedMs)
+                    return false;
+            }
+
+            return true;
         }
 
         private void Select(int player, HabitatAssembly a, long nowMs)
@@ -366,14 +547,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         /// <summary>
         /// Moves a free logo in the middle third: slow wandering, softly pushed away from
-        /// the walls of the middle third and from other logos, bouncing as a last resort
+        /// the walls of the middle frame and from other logos, bouncing as a last resort;
+        /// let go outside the frame, it glides in
         /// </summary>
         private void Drift(HabitatAssembly a, double dt)
         {
             Vector v = a.Velocity;
             double r = a.Size / 2;
             double minX = this.third + r, maxX = 2 * this.third - r;
-            double minY = r, maxY = this.height - r;
+            double minY = this.middleTop + r, maxY = this.middleBottom - r;
 
             // soft walls
             Vector acc = new Vector(
@@ -407,10 +589,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 v = speed > 0.001 ? v * (1 + 2 * dt) : this.RandomDrift();
 
             Point c = a.Center + v * dt;
-            if (c.X < minX) { c.X = minX; v.X = Math.Abs(v.X); }
-            if (c.X > maxX) { c.X = maxX; v.X = -Math.Abs(v.X); }
-            if (c.Y < minY) { c.Y = minY; v.Y = Math.Abs(v.Y); }
-            if (c.Y > maxY) { c.Y = maxY; v.Y = -Math.Abs(v.Y); }
+            double glide = ReturnSpeed * dt;
+            if (c.X < minX) { c.X = Math.Min(minX, a.Center.X + glide); v.X = Math.Abs(v.X); }
+            if (c.X > maxX) { c.X = Math.Max(maxX, a.Center.X - glide); v.X = -Math.Abs(v.X); }
+            if (c.Y < minY) { c.Y = Math.Min(minY, a.Center.Y + glide); v.Y = Math.Abs(v.Y); }
+            if (c.Y > maxY) { c.Y = Math.Max(maxY, a.Center.Y - glide); v.Y = -Math.Abs(v.Y); }
 
             a.Center = c;
             a.Velocity = v;
@@ -510,14 +693,28 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             return player == 0 ? new Rect(8, top, w, h) : new Rect(this.width - 8 - w, top, w, h);
         }
 
-        private Point SelectedSlot(int player)
+        /// <summary>
+        /// Place of a logo lying in a player area for reading: centered in the free space
+        /// between the selection zone and the inner edge of the area
+        /// </summary>
+        private Point RestSlot(int player)
+        {
+            Rect zone = this.SelectZone(player);
+            double x = player == 0 ? (zone.Right + this.third) / 2 : (2 * this.third + zone.Left) / 2;
+            return new Point(x, this.AreaSlot(player).Y);
+        }
+
+        /// <summary>
+        /// Center of a player area, where the chosen logo is
+        /// </summary>
+        private Point AreaSlot(int player)
         {
             return new Point(this.AreaLeft(player) + this.third / 2, this.height * 0.52);
         }
 
         /// <summary>
         /// The selection zone of a player is shown while the player has no team yet and
-        /// a logo is (held or lying) in the player's area
+        /// a logo the player brought there is (held or lying) in the player's area
         /// </summary>
         private bool ZoneVisible(int player)
         {
@@ -525,8 +722,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// The logo whose info is shown in a player's area: a held one first,
-        /// otherwise the one let go most recently
+        /// The logo whose info is shown in a player's area: a held one first, otherwise the
+        /// one let go most recently; only logos brought there by the player themselves count
         /// </summary>
         private HabitatAssembly InfoCandidate(int player)
         {
@@ -536,7 +733,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             HabitatAssembly best = null;
             foreach (var a in this.assemblies)
             {
-                if (a.IsSelected || this.PlayerAt(a.Center.X) != player)
+                if (a.IsSelected || a.Holder != player || !this.IsInOwnArea(a))
                     continue;
                 if (best == null
                     || (a.GrabbedBy != null && best.GrabbedBy == null)
@@ -554,6 +751,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public void Draw(DrawingContext dc, long nowMs)
         {
             this.DrawGrid(dc);
+            this.DrawTexts(dc);
 
             for (int p = 0; p < 2; p++)
                 this.DrawPlayerArea(dc, p, nowMs);
@@ -575,16 +773,33 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Faint vector grid in the middle third
+        /// Faint vector grid with a frame, where the logos float
         /// </summary>
         private void DrawGrid(DrawingContext dc)
         {
             Pen grid = Neon.Pen(Neon.White, 0.5, 22);
             double step = this.third / 6;
             for (double x = this.third + step; x < 2 * this.third - 1; x += step)
-                dc.DrawLine(grid, new Point(x, 0), new Point(x, this.height));
-            for (double y = step; y < this.height; y += step)
+                dc.DrawLine(grid, new Point(x, this.middleTop), new Point(x, this.middleBottom));
+            for (double y = this.middleTop + step; y < this.middleBottom - 1; y += step)
                 dc.DrawLine(grid, new Point(this.third, y), new Point(2 * this.third, y));
+            dc.DrawRectangle(null, Neon.Pen(Neon.White, 0.8, 90),
+                             new Rect(this.third + 1, this.middleTop, this.third - 2, this.middleBottom - this.middleTop));
+        }
+
+        /// <summary>
+        /// Headline above and instructions below the middle frame
+        /// </summary>
+        private void DrawTexts(DrawingContext dc)
+        {
+            double left = this.third + 4, w = this.third - 8;
+            var head = Neon.Text("Mach mit beim 3D-Pong-Turnier des Bits&Bäume/\u200Babout:freedom-Habitats.",
+                                 Neon.Heading, 9, Neon.Green, w, TextAlignment.Center);
+            Neon.DrawText(dc, head, new Point(left, (this.middleTop - head.Height) / 2), Neon.Green);
+
+            var help = Neon.Text("Linken Arm heben: Spieler 1 werden\nRechten Arm heben: Spieler 2 werden\nBeide Arme heben: aussteigen\nArme ausstrecken: Spielerfarbe wechseln",
+                                 Neon.Body, 7.5, Neon.White, w, TextAlignment.Center);
+            Neon.DrawText(dc, help, new Point(left, this.middleBottom + 3), Neon.White, false);
         }
 
         private void DrawPlayerArea(DrawingContext dc, int p, long nowMs)
@@ -605,7 +820,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             HabitatAssembly team = this.selection[p];
             if (team != null)
             {
-                double y = this.SelectedSlot(p).Y + SelectedSize / 2 + 10;
+                double y = this.AreaSlot(p).Y + SelectedSize / 2 + 10;
                 var title = Neon.Text("DEIN TEAM", Neon.Heading, 8, color, this.third, TextAlignment.Center);
                 Neon.DrawText(dc, title, new Point(left, y), color);
                 var name = Neon.Text(team.ShortName.ToUpperInvariant(), Neon.Heading, 10, Neon.White, this.third - 12, TextAlignment.Center);
@@ -622,8 +837,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 // blinking prompt, like an arcade attract screen
                 bool on = (nowMs / 700) % 2 == 0;
-                var hint = Neon.Text("SCHNAPP DIR EIN LOGO AUS DER MITTE UND ZIEH ES HIERHER", Neon.Heading, 8,
-                                     Neon.WithAlpha(color, on ? (byte)230 : (byte)110), this.third - 30, TextAlignment.Center);
+                string prompt = !this.IsFree(p) ? "SCHNAPP DIR EIN LOGO AUS DER MITTE UND ZIEH ES HIERHER"
+                              : p == 0 ? "HEB DEN LINKEN ARM, UM SPIELER\u00A01 ZU WERDEN"
+                              : "HEB DEN RECHTEN ARM, UM SPIELER\u00A02 ZU WERDEN";
+                var hint = Neon.Text(prompt, Neon.Heading, 8,
+                                     Neon.WithAlpha(this.IsFree(p) ? Neon.White : color, on ? (byte)230 : (byte)110), this.third - 30, TextAlignment.Center);
                 Neon.DrawText(dc, hint, new Point(left + 15, this.height * 0.44), color, on);
                 return;
             }
@@ -672,8 +890,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
             else if (a.GrabbedBy != null)
             {
-                int p = this.PlayerAt(a.Center.X);
-                Neon.Rectangle(dc, rect, p >= 0 ? this.playerColors[p] : Neon.White, 1);
+                Neon.Rectangle(dc, rect, this.IsInOwnArea(a) ? this.playerColors[a.Holder] : Neon.White, 1);
             }
         }
 

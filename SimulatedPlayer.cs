@@ -3,12 +3,14 @@
 //
 // F2 switches between
 //   Off   - no simulation
-//   Bot   - the simulated player acts on its own: reaches for a floating logo,
+//   Bot   - the simulated player acts on its own: raises its right arm to become player 2,
+//           reaches for a floating logo,
 //           drags it into its area, "reads" the info, then either chooses the team
 //           (dropping the logo on the zone or resting it there) or puts it back,
 //           and now and then changes its mind after choosing. Closed-hand drags
 //           contain occasional short Unknown drop-outs like the real sensor.
 //   Mouse - the mouse is the right hand of the simulated player; left button = fist.
+//           Hold the mouse above the head for a moment to become player 2.
 // The simulated person is fed into the same pipeline as a tracked body (player
 // assignment, grabbing, drawing), with its own TrackingId and wire frame color.
 //------------------------------------------------------------------------------
@@ -148,9 +150,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (!phase.IsSelecting || me < 0)
             {
-                // both have chosen (or we are not a player): rest with open hand
+                // both have chosen: rest with open hand; not a player yet: raise the right arm
                 this.HandState = HandState.Open;
-                this.MoveHand(this.RestPosition(), ReachSpeed, dt);
+                bool join = me < 0 && phase.IsFree(1);
+                this.MoveHand(join ? new Point(this.BodyX - 30, 70) : this.RestPosition(), ReachSpeed, dt);
                 this.step = phase.SelectionOf(Math.Max(0, me)) != null && me >= 0 ? Step.Chosen : Step.Rest;
                 return;
             }
