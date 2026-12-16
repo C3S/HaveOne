@@ -19,8 +19,8 @@
 // choice, as long as not both players have chosen. Players only act for themselves: in
 // the other player's area a logo shows no info, cannot be chosen and drifts back to the
 // middle as soon as it is let go. When both players have chosen,
-// a banner shows the pairing, then the calibration of the court follows (phase 2, see
-// CalibrationPhase). The players stay bound to their slots here; if one of them leaves or
+// a banner shows the pairing, then the calibration of the court (phase 2, see
+// CalibrationPhase) and the game (phase 3, see PongPhase) follow. The players stay bound to their slots here; if one of them leaves or
 // is gone for too long, it goes back to the team selection.
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
@@ -62,6 +62,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long GestureRestMs = 200;         // arms have to be at rest this long before the next gesture
         private const double ReacquireRange = 60;       // a lost player is recognized again within this distance
         private const long ReadyDurationMs = 4000;      // how long the pairing is shown
+
+        private const long LeaveHoldInGameMs = 2500;    // both arms up to leave during the game, where hands go up for high balls, too
 
         private enum State { Selecting, Ready, Done }
 
@@ -212,7 +214,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 int player = this.PlayerOf(person.TrackingId);
                 if (track.Arms == Arms.Both)
                 {
-                    if (player >= 0 && !this.IsHolding(person.TrackingId))
+                    if (player >= 0 && !this.IsHolding(person.TrackingId)
+                        && (!this.GameRunning || nowMs - track.SinceMs >= LeaveHoldInGameMs))
                     {
                         this.Leave(player, nowMs);
                         track.Armed = false;
@@ -375,6 +378,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             get { return this.state == State.Done; }
         }
+
+        /// <summary>
+        /// Set while the players are playing: leaving takes a longer gesture then
+        /// </summary>
+        public bool GameRunning { get; set; }
 
         /// <summary>
         /// Back to the team selection; the players stay players

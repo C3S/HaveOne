@@ -1,0 +1,623 @@
+//------------------------------------------------------------------------------
+// Phase 3: 3D-Pong on the calibrated court.
+//
+// The ball flies through the box between the two players and bounces off its floor, top
+// and side walls. Each hand of a player moves a square paddle in the player's end of the
+// box. The ball gets faster with every return; where it hits the paddle determines where
+// it flies. If a player misses it, the other one scores. Who scores PointsToWin first wins.
+//
+// The simulation works in court coordinates (meters):
+//   X = along the court, negative on the side of player 1, positive on that of player 2
+//   Y = height above the floor
+//   Z = across, 0 in the middle
+//------------------------------------------------------------------------------
+
+namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+{
+    using System;
+    using System.Globalization;
+    using Microsoft.Kinect;
+    using System.Windows;
+    using System.Windows.Media;
+    using System.Windows.Media.Media3D;
+
+    internal sealed class PongPhase
+    {
+        // --- rules ---
+        private const int PointsToWin = 5;
+        private const double CountdownSeconds = 3;
+        private const double PointSeconds = 2;          // pause after a point
+        private const double OverSeconds = 12;          // how long the winner is shown
+
+        // --- ball and paddles, meters and seconds ---
+        private const double BallRadius = 0.09;
+        private const double PaddleHalf = 0.2;          // half the edge length
+        private const double StartSpeed = 1.3;
+        private const double SpeedUp = 1.07;            // per return
+        private const double MaxSpeed = 3.5;
+        private const double Steering = 0.7;            // sideways direction for a hit at the edge of the paddle
+        private const double LowEdge = 0.2;             // lower edge of the box, as a part of the court height: nobody has to reach down to the floor
+
+        // --- hands ---
+        private const double HandSmoothing = 0.6;       // part of the way to the new position per frame
+        private const double HandKeepSeconds = 0.4;     // a paddle stays this long when its hand is hidden
+
+        private enum State { Off, Countdown, Play, Point, Over }
+
+        private sealed class Paddle
+        {
+            public double Y, Z;
+            public double UnseenSeconds = double.MaxValue;
+            public double FlashSeconds;
+
+            public bool IsActive
+            {
+                get { return this.UnseenSeconds <= HandKeepSeconds; }
+            }
+        }
+
+        private readonly double width;
+        private readonly double height;
+        private readonly Func<Point3D, Point> project;
+        private readonly Random random = new Random();
+
+        private readonly Paddle[,] paddles = new Paddle[2, 2];   // player, hand
+        private readonly HabitatAssembly[] teams = new HabitatAssembly[2];
+        private readonly int[] score = new int[2];
+        private readonly bool[] visible = new bool[2];
+        private Court court;
+        private State state = State.Off;
+        private double stateSeconds;
+        private int serveTo;        // player the next ball flies to
+        private int lastScorer;
+        private Point3D ball;
+        private Vector3D velocity;
+
+        /// <param name="width">width of the screen (depth space)</param>
+        /// <param name="height">height of the screen (depth space)</param>
+        /// <param name="project">maps camera space to the screen</param>
+        public PongPhase(double width, double height, Func<Point3D, Point> project)
+        {
+            this.width = width;
+            this.height = height;
+            this.project = project;
+        }
+
+        public bool IsRunning
+        {
+            get { return this.state != State.Off; }
+        }
+
+        /// <summary>
+        /// True when the match is over and the winner has been shown long enough
+        /// </summary>
+        public bool IsFinished
+        {
+            get { return this.state == State.Over && this.stateSeconds > OverSeconds; }
+        }
+
+        public bool IsOver
+        {
+            get { return this.state == State.Over; }
+        }
+
+        public int ScoreOf(int player)
+        {
+            return this.score[player];
+        }
+
+        /// <summary>
+        /// Ball in court coordinates
+        /// </summary>
+        public Point3D Ball
+        {
+            get { return this.ball; }
+        }
+
+        public Vector3D Velocity
+        {
+            get { return this.velocity; }
+        }
+
+        private double HalfLength
+        {
+            get { return this.court.Length / 2; }
+        }
+
+        private double HalfWidth
+        {
+            get { return this.court.Width / 2; }
+        }
+
+        private double Bottom
+        {
+            get { return LowEdge * this.court.Height; }
+        }
+
+        private double Top
+        {
+            get { return this.court.Height; }
+        }
+
+        public void Start(Court court, HabitatAssembly team1, HabitatAssembly team2)
+        {
+            this.court = court;
+            this.teams[0] = team1;
+            this.teams[1] = team2;
+            this.score[0] = this.score[1] = 0;
+            for (int p = 0; p < 2; p++)
+                for (int hand = 0; hand < 2; hand++)
+                    this.paddles[p, hand] = new Paddle();
+            this.serveTo = this.random.Next(2);
+            this.PlaceBall();
+            this.Enter(State.Countdown);
+        }
+
+        public void Stop()
+        {
+            this.state = State.Off;
+        }
+
+        /// <summary>
+        /// Advances the game by one frame
+        /// </summary>
+        public void Update(double dt, PlayerPose[] players)
+        {
+            if (this.state == State.Off)
+                return;
+
+            dt = Math.Max(0, Math.Min(0.1, dt));
+            for (int p = 0; p < 2; p++)
+            {
+                this.visible[p] = players[p].Joints != null;
+                this.UpdatePaddle(this.paddles[p, 0], players[p], JointType.HandLeft, dt);
+                this.UpdatePaddle(this.paddles[p, 1], players[p], JointType.HandRight, dt);
+            }
+
+            // the game waits while a player is lost
+            if (this.state != State.Over && !(this.visible[0] && this.visible[1]))
+                return;
+
+            this.stateSeconds += dt;
+            switch (this.state)
+            {
+                case State.Countdown:
+                    if (this.stateSeconds >= CountdownSeconds)
+                    {
+                        this.Serve();
+                        this.Enter(State.Play);
+                    }
+
+                    break;
+
+                case State.Play:
+                    this.MoveBall(dt);
+                    break;
+
+                case State.Point:
+                    if (this.stateSeconds >= PointSeconds)
+                    {
+                        this.PlaceBall();
+                        this.Serve();
+                        this.Enter(State.Play);
+                    }
+
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Where a player should hold a hand now (camera space): where the ball will arrive, or
+        /// the middle while it flies away. For the simulated player.
+        /// </summary>
+        public Point3D GoalFor(int player, out bool coming)
+        {
+            double end = player == 0 ? -this.HalfLength : this.HalfLength;
+            coming = this.state == State.Play && this.velocity.X * end > 0;
+            return coming ? this.ToCamera(new Point3D(end, this.ball.Y, this.ball.Z))
+                          : this.ToCamera(new Point3D(end, (this.Bottom + this.Top) / 2, 0));
+        }
+
+        /// <summary>
+        /// Point in a player's end of the box (camera space); across and up: 0 to 1
+        /// </summary>
+        public Point3D PointInEnd(int player, double across, double up)
+        {
+            return this.ToCamera(new Point3D(player == 0 ? -this.HalfLength : this.HalfLength,
+                                             this.Bottom + up * (this.Top - this.Bottom), (across * 2 - 1) * this.HalfWidth));
+        }
+
+        // ---------------------------------------------------------------------
+        // game
+        // ---------------------------------------------------------------------
+
+        private void Enter(State next)
+        {
+            this.state = next;
+            this.stateSeconds = 0;
+        }
+
+        private void UpdatePaddle(Paddle paddle, PlayerPose player, JointType hand, double dt)
+        {
+            paddle.FlashSeconds = Math.Max(0, paddle.FlashSeconds - dt);
+            if (player.Joints == null || !player.IsTracked(hand))
+            {
+                paddle.UnseenSeconds += dt;
+                return;
+            }
+
+            Vector3D d = player[hand] - this.court.FloorCenter;
+            double y = Clamp(Vector3D.DotProduct(d, this.court.Up), this.Bottom, this.Top);
+            double z = Clamp(Vector3D.DotProduct(d, this.court.Side), -this.HalfWidth, this.HalfWidth);
+            double part = paddle.IsActive ? HandSmoothing : 1;
+            paddle.Y += (y - paddle.Y) * part;
+            paddle.Z += (z - paddle.Z) * part;
+            paddle.UnseenSeconds = 0;
+        }
+
+        private void PlaceBall()
+        {
+            this.ball = new Point3D(0, (this.Bottom + this.Top) / 2, 0);
+            this.velocity = new Vector3D();
+        }
+
+        private void Serve()
+        {
+            var direction = new Vector3D(this.serveTo == 0 ? -1 : 1, (this.random.NextDouble() - 0.5) * 0.5, (this.random.NextDouble() - 0.5) * 0.7);
+            direction.Normalize();
+            this.velocity = direction * StartSpeed;
+        }
+
+        private void MoveBall(double dt)
+        {
+            double limit = this.HalfLength - BallRadius;
+            Point3D next = this.ball + this.velocity * dt;
+
+            if (Math.Abs(next.X) >= limit && next.X * this.velocity.X > 0)
+            {
+                // position when the ball reaches the end of the box
+                int player = this.velocity.X < 0 ? 0 : 1;
+                double end = player == 0 ? -limit : limit;
+                double time = Clamp((end - this.ball.X) / this.velocity.X, 0, dt);
+                Point3D hit = this.Bounce(this.ball + this.velocity * time);
+                hit.X = end;
+
+                Paddle paddle = this.PaddleAt(player, hit);
+                if (paddle == null)
+                {
+                    this.ball = hit;
+                    this.Score(1 - player);
+                    return;
+                }
+
+                this.Return(player, paddle, hit);
+                next = hit + this.velocity * (dt - time);
+            }
+
+            this.ball = this.Bounce(next);
+        }
+
+        /// <summary>
+        /// Reflects the ball off the floor, the top and the side walls
+        /// </summary>
+        private Point3D Bounce(Point3D p)
+        {
+            double y = p.Y, z = p.Z, vy = this.velocity.Y, vz = this.velocity.Z;
+            Reflect(ref y, ref vy, this.Bottom + BallRadius, this.Top - BallRadius);
+            Reflect(ref z, ref vz, -this.HalfWidth + BallRadius, this.HalfWidth - BallRadius);
+            this.velocity = new Vector3D(this.velocity.X, vy, vz);
+            return new Point3D(p.X, y, z);
+        }
+
+        private static void Reflect(ref double position, ref double speed, double min, double max)
+        {
+            if (position < min)
+            {
+                position = Math.Min(max, 2 * min - position);
+                speed = Math.Abs(speed);
+            }
+            else if (position > max)
+            {
+                position = Math.Max(min, 2 * max - position);
+                speed = -Math.Abs(speed);
+            }
+        }
+
+        /// <summary>
+        /// The player's paddle that hits the ball, the nearer one if both do; null for a miss
+        /// </summary>
+        private Paddle PaddleAt(int player, Point3D p)
+        {
+            Paddle best = null;
+            double bestDistance = PaddleHalf + BallRadius;   // touching with its edge counts
+            for (int hand = 0; hand < 2; hand++)
+            {
+                Paddle paddle = this.paddles[player, hand];
+                double distance = Math.Max(Math.Abs(p.Y - paddle.Y), Math.Abs(p.Z - paddle.Z));
+                if (paddle.IsActive && distance <= bestDistance)
+                {
+                    best = paddle;
+                    bestDistance = distance;
+                }
+            }
+
+            return best;
+        }
+
+        private void Return(int player, Paddle paddle, Point3D hit)
+        {
+            double speed = Math.Min(MaxSpeed, this.velocity.Length * SpeedUp);
+            Vector3D old = this.velocity;
+            old.Normalize();
+            var direction = new Vector3D(
+                player == 0 ? 1 : -1,
+                old.Y * 0.5 + (hit.Y - paddle.Y) / (PaddleHalf + BallRadius) * Steering,
+                old.Z * 0.5 + (hit.Z - paddle.Z) / (PaddleHalf + BallRadius) * Steering);
+            direction.Normalize();
+            this.velocity = direction * speed;
+            paddle.FlashSeconds = 0.25;
+        }
+
+        private void Score(int player)
+        {
+            this.score[player]++;
+            this.lastScorer = player;
+            this.serveTo = 1 - player;
+            this.velocity = new Vector3D();
+            this.Enter(this.score[player] >= PointsToWin ? State.Over : State.Point);
+        }
+
+        private static double Clamp(double value, double min, double max)
+        {
+            return Math.Max(min, Math.Min(max, value));
+        }
+
+        private Point3D ToCamera(Point3D p)
+        {
+            return this.court.FloorCenter + this.court.Axis * p.X + this.court.Up * p.Y + this.court.Side * p.Z;
+        }
+
+        // ---------------------------------------------------------------------
+        // drawing
+        // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Draws the box, the paddles and the ball
+        /// </summary>
+        public void Draw(DrawingContext dc, PlayerPose[] players)
+        {
+            if (this.state == State.Off)
+                return;
+
+            this.DrawBox(dc, players);
+            if (this.state != State.Over)
+            {
+                this.DrawBallGuides(dc);
+                for (int p = 0; p < 2; p++)
+                    for (int hand = 0; hand < 2; hand++)
+                        this.DrawPaddle(dc, p, this.paddles[p, hand], players[p].Color);
+                this.DrawBall(dc);
+            }
+        }
+
+        /// <summary>
+        /// Draws score and messages; after the players, so the wire frames do not cover them
+        /// </summary>
+        public void DrawTexts(DrawingContext dc, PlayerPose[] players)
+        {
+            if (this.state == State.Off)
+                return;
+
+            this.DrawScore(dc, players);
+
+            if (this.state == State.Over)
+            {
+                this.DrawWinner(dc, players);
+                return;
+            }
+
+            if (!this.visible[0] || !this.visible[1])
+            {
+                string who = !this.visible[0] && !this.visible[1] ? "Stellt euch vor die Kamera" : "Spieler " + (this.visible[0] ? 2 : 1) + " ist nicht zu sehen";
+                this.DrawCentered(dc, "PAUSE\n" + who, 14, Neon.White, this.height * 0.38);
+            }
+            else if (this.state == State.Countdown)
+            {
+                int rest = (int)Math.Ceiling(Math.Max(0.01, CountdownSeconds - this.stateSeconds));
+                this.DrawCentered(dc, rest.ToString(CultureInfo.InvariantCulture), 60, Neon.Green, this.height * 0.3);
+                this.DrawCentered(dc, "Trefft den Ball mit den Händen!", 10, Neon.White, this.height * 0.3 + 80);
+            }
+            else if (this.state == State.Point)
+            {
+                this.DrawCentered(dc, "PUNKT FÜR SPIELER " + (this.lastScorer + 1), 16, players[this.lastScorer].Color, this.height * 0.42);
+            }
+
+            var leave = Neon.Text("Erster mit " + PointsToWin + " Punkten gewinnt. Beide Arme länger heben: aussteigen",
+                                  Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.width, TextAlignment.Center);
+            Neon.DrawText(dc, leave, new Point(0, this.height - 24), Neon.White, false);
+        }
+
+        private void DrawBox(DrawingContext dc, PlayerPose[] players)
+        {
+            double l = this.HalfLength, w = this.HalfWidth;
+            double[] z = { -w, w, w, -w }, y = { this.Bottom, this.Bottom, this.Top, this.Top };
+            for (int i = 0; i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                this.DrawLine(dc, new Point3D(-l, y[i], z[i]), new Point3D(l, y[i], z[i]), Neon.WithAlpha(Neon.White, 150), 0.8, false);
+                for (int p = 0; p < 2; p++)
+                {
+                    // the end behind which a point was just scored blinks
+                    double x = p == 0 ? -l : l;
+                    bool dark = this.state == State.Point && this.lastScorer != p && (int)(this.stateSeconds * 6) % 2 == 0;
+                    this.DrawLine(dc, new Point3D(x, y[i], z[i]), new Point3D(x, y[j], z[j]), dark ? Neon.White : players[p].Color, 1.2, true);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Helps to see where the ball is in the box: the cross section at the ball and the
+        /// ball's shadow on the floor
+        /// </summary>
+        private void DrawBallGuides(DrawingContext dc)
+        {
+            double w = this.HalfWidth, x = this.ball.X;
+            double[] z = { -w, w, w, -w }, y = { this.Bottom, this.Bottom, this.Top, this.Top };
+            for (int i = 0; i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                this.DrawLine(dc, new Point3D(x, y[i], z[i]), new Point3D(x, y[j], z[j]), Neon.WithAlpha(Neon.Green, 110), 0.8, false);
+            }
+
+            this.DrawLine(dc, this.ball, new Point3D(x, this.Bottom, this.ball.Z), Neon.WithAlpha(Neon.Green, 90), 0.6, false);
+            var shadow = new StreamGeometry();
+            using (var g = shadow.Open())
+            {
+                for (int i = 0; i <= 12; i++)
+                {
+                    double angle = i * Math.PI / 6;
+                    Point p = this.project(this.ToCamera(new Point3D(x + BallRadius * Math.Cos(angle), this.Bottom, this.ball.Z + BallRadius * Math.Sin(angle))));
+                    if (!IsFinite(p))
+                        return;
+                    if (i == 0)
+                        g.BeginFigure(p, true, true);
+                    else
+                        g.LineTo(p, true, true);
+                }
+            }
+
+            shadow.Freeze();
+            dc.DrawGeometry(Neon.Brush(Neon.Green, 90), null, shadow);
+        }
+
+        private void DrawBall(DrawingContext dc)
+        {
+            Point3D center = this.ToCamera(this.ball);
+            Point c = this.project(center), edge = this.project(center + this.court.Up * BallRadius);
+            if (!IsFinite(c) || !IsFinite(edge))
+                return;
+
+            double radius = Math.Max(2, (edge - c).Length);
+            dc.DrawEllipse(Neon.Brush(Neon.White), null, c, radius, radius);
+            Neon.Circle(dc, c, radius, Neon.Green, 1.5);
+        }
+
+        private void DrawPaddle(DrawingContext dc, int player, Paddle paddle, Color color)
+        {
+            if (!paddle.IsActive)
+                return;
+
+            double x = player == 0 ? -this.HalfLength : this.HalfLength;
+            var corners = new Point[4];
+            for (int i = 0; i < 4; i++)
+            {
+                double y = paddle.Y + (i < 2 ? -PaddleHalf : PaddleHalf), z = paddle.Z + (i == 0 || i == 3 ? -PaddleHalf : PaddleHalf);
+                corners[i] = this.project(this.ToCamera(new Point3D(x, y, z)));
+                if (!IsFinite(corners[i]))
+                    return;
+            }
+
+            var shape = new StreamGeometry();
+            using (var g = shape.Open())
+            {
+                g.BeginFigure(corners[0], true, true);
+                g.PolyLineTo(new[] { corners[1], corners[2], corners[3] }, true, true);
+            }
+
+            shape.Freeze();
+            bool flash = paddle.FlashSeconds > 0;
+            dc.DrawGeometry(Neon.Brush(flash ? Neon.White : color, flash ? (byte)200 : (byte)60), null, shape);
+            Neon.Stroke(dc, shape, flash ? Neon.White : color, 1.6);
+        }
+
+        /// <summary>
+        /// Player whose end is on the left of the screen
+        /// </summary>
+        private int LeftPlayer()
+        {
+            double one = this.project(this.ToCamera(new Point3D(-this.HalfLength, this.Bottom, 0))).X;
+            double two = this.project(this.ToCamera(new Point3D(this.HalfLength, this.Bottom, 0))).X;
+            return one <= two ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Score in the middle, team logo and name of each player on their side of the screen
+        /// </summary>
+        private void DrawScore(DrawingContext dc, PlayerPose[] players)
+        {
+            const double LogoSize = 34, ScoreWidth = 40;
+            int left = this.LeftPlayer();
+            double middle = this.width / 2;
+            var colon = Neon.Text(":", Neon.Heading, 24, Neon.White, 20, TextAlignment.Center);
+            Neon.DrawText(dc, colon, new Point(middle - 10, 4), Neon.White);
+
+            for (int p = 0; p < 2; p++)
+            {
+                bool onLeft = p == left;
+                var points = Neon.Text(this.score[p].ToString(CultureInfo.InvariantCulture), Neon.Heading, 24, players[p].Color, ScoreWidth, TextAlignment.Center);
+                Neon.DrawText(dc, points, new Point(onLeft ? middle - 10 - ScoreWidth : middle + 10, 4), players[p].Color);
+
+                double logoX = onLeft ? 8 : this.width - 8 - LogoSize;
+                dc.DrawImage(this.teams[p].Logo, new Rect(logoX, 6, LogoSize, LogoSize));
+                double nameWidth = middle - 10 - ScoreWidth - LogoSize - 18;
+                var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, players[p].Color,
+                                     nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right);
+                name.MaxTextHeight = LogoSize + 4;
+                name.Trimming = TextTrimming.CharacterEllipsis;
+                Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), players[p].Color);
+            }
+        }
+
+        private void DrawWinner(DrawingContext dc, PlayerPose[] players)
+        {
+            const double LogoSize = 110;
+            int winner = this.lastScorer;
+            var box = new Rect(this.width / 2 - 130, this.height * 0.2, 260, this.height * 0.62);
+            dc.DrawRectangle(Neon.Brush(Colors.Black, 215), null, box);
+            Neon.Rectangle(dc, box, players[winner].Color, 1.6);
+
+            this.DrawCentered(dc, "SPIELER " + (winner + 1) + " GEWINNT!", 16, players[winner].Color, box.Y + 14);
+            dc.DrawImage(this.teams[winner].Logo, new Rect(this.width / 2 - LogoSize / 2, box.Y + 46, LogoSize, LogoSize));
+            var name = Neon.Text(this.teams[winner].Name.ToUpperInvariant(), Neon.Heading, 10, Neon.White, box.Width - 20, TextAlignment.Center);
+            name.MaxTextHeight = 45;
+            name.Trimming = TextTrimming.CharacterEllipsis;
+            Neon.DrawText(dc, name, new Point(box.X + 10, box.Y + 46 + LogoSize + 12), Neon.White);
+
+            int rest = (int)Math.Ceiling(Math.Max(0, OverSeconds - this.stateSeconds));
+            var again = Neon.Text("Neue Teamauswahl in " + rest + " s", Neon.Body, 8, Neon.WithAlpha(Neon.White, 170), box.Width, TextAlignment.Center);
+            Neon.DrawText(dc, again, new Point(box.X, box.Bottom - 18), Neon.White, false);
+        }
+
+        private void DrawCentered(DrawingContext dc, string s, double size, Color color, double y)
+        {
+            var text = Neon.Text(s, Neon.Heading, size, color, this.width - 40, TextAlignment.Center);
+            Neon.DrawText(dc, text, new Point(20, y), color);
+        }
+
+        private void DrawLine(DrawingContext dc, Point3D from, Point3D to, Color color, double lineWidth, bool glow)
+        {
+            // cut off what is too close to the sensor (or behind it) to be projected
+            const double NearPlane = 0.5;
+            Point3D a = this.ToCamera(from), b = this.ToCamera(to);
+            if (a.Z < NearPlane && b.Z < NearPlane)
+                return;
+            if (a.Z < NearPlane)
+                a = b + (a - b) * ((b.Z - NearPlane) / (b.Z - a.Z));
+            else if (b.Z < NearPlane)
+                b = a + (b - a) * ((a.Z - NearPlane) / (a.Z - b.Z));
+
+            Point p = this.project(a), q = this.project(b);
+            if (!IsFinite(p) || !IsFinite(q))
+                return;
+            if (glow)
+                Neon.Line(dc, p, q, color, lineWidth);
+            else
+                dc.DrawLine(Neon.Pen(color, lineWidth, color.A), p, q);
+        }
+
+        private static bool IsFinite(Point p)
+        {
+            return !double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y);
+        }
+    }
+}

@@ -154,6 +154,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.displayWidth, this.displayHeight);
             this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
+            this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project);
             this.Simulation = new SimulatedPlayer(this.displayWidth, this.displayHeight);
             this.OpenGrabLog();
 
@@ -184,6 +185,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Phase 2: calibration of the virtual court, runs when the team selection is done
         /// </summary>
         private CalibrationPhase calibration;
+
+        /// <summary>
+        /// Phase 3: the game, runs when the court is calibrated
+        /// </summary>
+        private PongPhase pong;
 
         /// <summary>
         /// Time of the previous body frame, for the phase's frame time
@@ -305,7 +311,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.Simulation.Update(now, dt, this.phase);
                 if (this.phase.IsDone)
                 {
-                    simJoints3D = this.Simulation.CourtJoints(dt);
+                    simJoints3D = this.Simulation.CourtJoints(dt, this.pong.IsRunning ? this.pong : null, this.phase.PlayerOf(SimulatedPlayer.Id));
                     simJoints = this.MapJoints(simJoints3D);
                 }
                 else
@@ -349,11 +355,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.phase.IsDone)
             {
                 players = this.PlayerPoses(tracked, simJoints3D);
-                this.calibration.Update(dt, players, floor);
-                if (this.calibration.IsFinished)
+                if (this.pong.IsRunning)
                 {
-                    // phase 3 is not implemented yet: start over
-                    this.phase.Restart(now);
+                    this.pong.Update(dt, players);
+                    if (this.pong.IsFinished)
+                        this.phase.Restart(now);
+                }
+                else
+                {
+                    this.calibration.Update(dt, players, floor);
+                    if (this.calibration.IsFinished)
+                        this.pong.Start(this.calibration.Court, this.phase.SelectionOf(0), this.phase.SelectionOf(1));
                 }
             }
 
@@ -361,7 +373,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 players = null;
                 this.calibration.Reset();
+                this.pong.Stop();
             }
+
+            this.phase.GameRunning = this.pong.IsRunning && !this.pong.IsOver;
 
             // --- draw ---
             using (DrawingContext dc = this.drawingGroup.Open())
@@ -369,7 +384,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 // Draw a background to set the render size
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
 
-                if (players != null)
+                if (players != null && this.pong.IsRunning)
+                    this.pong.Draw(dc, players);
+                else if (players != null)
                     this.calibration.Draw(dc, players);
                 else
                     this.phase.Draw(dc, now);
@@ -395,6 +412,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 if (simJoints != null)
                     this.DrawSimulation(simJoints, dc);
+
+                if (players != null && this.pong.IsRunning)
+                    this.pong.DrawTexts(dc, players);
 
                 // prevent drawing outside of our render area
                 this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));

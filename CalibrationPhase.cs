@@ -76,7 +76,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     internal sealed class CalibrationPhase
     {
         private const double HoldSeconds = 2.0;          // everything has to be right this long
-        private const double DoneSeconds = 15;           // placeholder for phase 3
+        private const double DoneSeconds = 4;            // how long the finished court is shown before the game starts
         private const double MaxDistanceFactor = 2.0;    // largest distance of the players, in arm spans
         private const double DistanceTolerance = 0.05;   // meters, once the countdown is running
 
@@ -462,7 +462,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                                             this.Court.Length, this.Court.Width, this.Court.Height);
                 this.DrawCentered(dc, size, Neon.Body, 9, Neon.White, 32, false);
                 int rest = (int)Math.Ceiling(Math.Max(0, DoneSeconds - this.doneSeconds));
-                this.DrawCentered(dc, "Phase 3 folgt – Neustart in " + rest + " s", Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.height - 24, false);
+                this.DrawCentered(dc, "Das Spiel beginnt in " + rest + " s", Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.height - 24, false);
                 return;
             }
 

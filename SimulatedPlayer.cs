@@ -13,7 +13,9 @@
 //           Hold the mouse above the head for a moment to become player 2.
 // While the court is calibrated (phase 2), the bot stands on the right with its arms stretched
 // out; with the mouse, the mouse moves the whole body sideways and the left button stretches
-// out the arms.
+// out the arms. In the game (phase 3), the bot's right hand goes for the ball, not perfectly;
+// with the mouse, the mouse is the right hand in the player's end of the box: left/right moves
+// it across (left = towards the sensor), up/down changes its height.
 // The simulated person is fed into the same pipeline as a tracked body (player
 // assignment, grabbing, drawing), with its own TrackingId and wire frame color.
 //------------------------------------------------------------------------------
@@ -25,6 +27,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using Microsoft.Kinect;
     using System.Windows;
     using System.Windows.Media;
+    using System.Windows.Media.Media3D;
 
     internal sealed class SimulatedPlayer
     {
@@ -51,6 +54,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double CourtPlace = 1.0;
         private const double CourtDepth = 2.4;
         private const double CourtWalkSpeed = 1.5;   // meters per second
+        private const double CourtHandSpeed = 1.3;   // of the bot, meters per second
+        private const double CourtAimError = 0.32;   // largest error of the bot, meters in each direction
         private const double DepthFocalLength = 365; // of the depth camera, pixels
 
         private readonly double width;
@@ -67,6 +72,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private bool mouseDown;
         private bool mouseInside;
         private double courtX = CourtPlace;
+        private Point3D courtHand;
+        private bool inGame;
+        private bool ballComing;
+        private Vector3D aimError;
 
         public SimulatedPlayer(double width, double height)
         {
@@ -419,14 +428,90 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// The simulated person on the court, in camera space: standing sideways to the sensor and
         /// facing the opponent on the left, so one arm points towards the sensor, the other away
         /// </summary>
-        public Dictionary<JointType, Joint> CourtJoints(double dt)
+        /// <param name="game">the running game, null during the calibration</param>
+        /// <param name="player">player slot of the simulated person</param>
+        public Dictionary<JointType, Joint> CourtJoints(double dt, PongPhase game, int player)
         {
+            dt = Math.Max(0, Math.Min(0.1, dt));
+            if (game != null && player >= 0)
+            {
+                Dictionary<JointType, Joint> joints = this.StandingJoints(false);
+                this.MoveCourtHand(dt, game, player, joints);
+                return joints;
+            }
+
+            this.inGame = false;
             double goal = this.Mode == SimMode.Mouse ? (this.mouseInside ? (this.mouse.X - this.width / 2) * CourtDepth / DepthFocalLength : this.courtX)
                                                      : CourtPlace;
-            double way = CourtWalkSpeed * Math.Max(0, Math.Min(0.1, dt));
+            double way = CourtWalkSpeed * dt;
             this.courtX += Math.Max(-way, Math.Min(way, goal - this.courtX));
-            bool armsOut = this.Mode == SimMode.Bot || this.mouseDown;
+            return this.StandingJoints(this.Mode == SimMode.Bot || this.mouseDown);
+        }
 
+        /// <summary>
+        /// Moves the right hand for the game and puts it into the joints
+        /// </summary>
+        private void MoveCourtHand(double dt, PongPhase game, int player, Dictionary<JointType, Joint> joints)
+        {
+            if (!this.inGame)
+            {
+                CameraSpacePoint start = joints[JointType.HandRight].Position;
+                this.courtHand = new Point3D(start.X, start.Y, start.Z);
+                this.inGame = true;
+                this.ballComing = false;
+            }
+
+            if (this.Mode == SimMode.Mouse)
+            {
+                if (this.mouseInside)
+                    this.courtHand = game.PointInEnd(player, MouseAcross(game, player, this.mouse.X / this.width), 1 - this.mouse.Y / this.height);
+            }
+            else
+            {
+                bool coming;
+                Point3D goal = game.GoalFor(player, out coming);
+                if (coming && !this.ballComing)
+                    this.aimError = new Vector3D(0, (this.random.NextDouble() * 2 - 1) * CourtAimError, (this.random.NextDouble() * 2 - 1) * CourtAimError);
+                this.ballComing = coming;
+                if (coming)
+                    goal += this.aimError;
+
+                Vector3D way = goal - this.courtHand;
+                double step = CourtHandSpeed * dt;
+                this.courtHand += way.Length <= step ? way : way / way.Length * step;
+            }
+
+            CameraSpacePoint s = joints[JointType.ShoulderRight].Position;
+            var shoulder = new Point3D(s.X, s.Y, s.Z);
+            Vector3D arm = this.courtHand - shoulder;
+            Action<JointType, double> put = (type, part) =>
+            {
+                Point3D p = shoulder + arm * part;
+                joints[type] = new Joint
+                {
+                    JointType = type,
+                    Position = new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z },
+                    TrackingState = TrackingState.Tracked
+                };
+            };
+            put(JointType.ElbowRight, 0.46);
+            put(JointType.WristRight, 0.87);
+            put(JointType.HandRight, 1);
+            put(JointType.HandTipRight, 1.1);
+            put(JointType.ThumbRight, 1.02);
+        }
+
+        /// <summary>
+        /// Mouse position (0 = left to 1 = right) as a position across the court, so that left is
+        /// always the wall nearer to the sensor, whichever way the court points
+        /// </summary>
+        private static double MouseAcross(PongPhase game, int player, double x)
+        {
+            return game.PointInEnd(player, 0, 0).Z < game.PointInEnd(player, 1, 0).Z ? x : 1 - x;
+        }
+
+        private Dictionary<JointType, Joint> StandingJoints(bool armsOut)
+        {
             var j = new Dictionary<JointType, Joint>();
             Action<JointType, double, double, double> add = (type, x, y, z) => j[type] = new Joint
             {

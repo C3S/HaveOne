@@ -105,6 +105,7 @@
     <Compile Include="HabitatAssembly.cs" />
     <Compile Include="KinectBodyView.cs" />
     <Compile Include="Neon.cs" />
+    <Compile Include="PongPhase.cs" />
     <Compile Include="SimulatedPlayer.cs" />
     <Compile Include="TeamSelectionPhase.cs" />
     <Compile Include="MainWindow.xaml.cs">
