@@ -1,0 +1,559 @@
+//------------------------------------------------------------------------------
+// Phase 2: calibration of the virtual court.
+//
+// The two players stand facing each other and stretch out their arms. This gives their
+// arm spans and positions, from which the court is derived. Instructions on the screen
+// correct the players until everything fits:
+//   - closer together than the larger arm span:            move apart
+//   - further apart than twice the larger arm span:        move together
+//   - too close to the edge of the sensor's field of view: move to the middle / back / forward
+// When everything has been right for HoldSeconds, the court is fixed (average over that time).
+//
+// All measuring is done in camera space (meters). The players stand sideways to the
+// sensor, so one arm may point towards the sensor and the other one away from it, hidden
+// by the body; then the visible arm counts twice.
+//------------------------------------------------------------------------------
+
+namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Globalization;
+    using Microsoft.Kinect;
+    using System.Windows;
+    using System.Windows.Media;
+    using System.Windows.Media.Media3D;
+
+    /// <summary>
+    /// One player as seen in the current frame
+    /// </summary>
+    internal sealed class PlayerPose
+    {
+        public ulong TrackingId;
+        public Color Color;
+        public IReadOnlyDictionary<JointType, Joint> Joints;   // null if the player is not tracked
+
+        public Point3D this[JointType type]
+        {
+            get
+            {
+                CameraSpacePoint p = this.Joints[type].Position;
+                return new Point3D(p.X, p.Y, p.Z);
+            }
+        }
+
+        public bool IsTracked(JointType type)
+        {
+            return this.Joints[type].TrackingState == TrackingState.Tracked;
+        }
+    }
+
+    /// <summary>
+    /// The virtual court, a box in camera space (meters): it reaches from player 1 to player 2,
+    /// is as wide as the larger arm span and as high as the players can reach
+    /// </summary>
+    internal sealed class Court
+    {
+        public Point3D FloorCenter;
+        public Vector3D Axis;     // unit vector on the floor from player 1 to player 2
+        public Vector3D Side;     // unit vector on the floor across
+        public Vector3D Up;       // unit vector
+        public double Length;
+        public double Width;
+        public double Height;
+
+        /// <summary>
+        /// Point of the court; along: -1 = end of player 1, 1 = end of player 2,
+        /// across: -1 to 1 from wall to wall, height: 0 = floor, 1 = top
+        /// </summary>
+        public Point3D At(double along, double across, double height)
+        {
+            return this.FloorCenter + this.Axis * (along * this.Length / 2) + this.Side * (across * this.Width / 2)
+                 + this.Up * (height * this.Height);
+        }
+    }
+
+    internal sealed class CalibrationPhase
+    {
+        private const double HoldSeconds = 2.0;          // everything has to be right this long
+        private const double DoneSeconds = 15;           // placeholder for phase 3
+        private const double MaxDistanceFactor = 2.0;    // largest distance of the players, in arm spans
+        private const double DistanceTolerance = 0.05;   // meters, once the countdown is running
+
+        // --- field of view of the depth camera (70.6° x 60°) and distances to its edges, meters ---
+        private const double TanHalfWidth = 0.708;
+        private const double TanHalfHeight = 0.577;
+        private const double BodyMargin = 0.4;           // middle of the body to the left/right edge
+        private const double HandMargin = 0.05;          // outstretched hand to the left/right edge
+        private const double HeadMargin = 0.15;          // head to the upper edge
+        private const double MinDepth = 1.5;             // distance from the sensor
+        private const double MaxDepth = 4.0;
+
+        // --- outstretched arm ---
+        private const double StraightArm = 0.88;         // shoulder to wrist, as a part of the arm length
+        private const double LevelArm = 0.35;            // largest rise or fall, as a part of the arm length
+
+        private const double MessageDelay = 0.3;         // a new instruction has to be due this long, against flicker
+
+        private enum Edge { None, Left, Right, Near, Far }
+
+        private readonly double width;
+        private readonly double height;
+        private readonly Func<Point3D, Point> project;
+
+        private readonly ulong[] ids = new ulong[2];
+        private readonly double[] spans = new double[2];        // arm spans, 0 = not measured yet
+        private readonly bool[] spanFromPose = new bool[2];     // measured with outstretched arms (not only estimated)
+        private readonly double[] screenX = new double[2];
+        private double distance;
+
+        private string message = "";
+        private readonly string[] notes = { "", "" };
+        private string pendingKey = "";
+        private double pendingSeconds;
+
+        private double heldSeconds;
+        private double doneSeconds;
+
+        // sums over the samples taken while everything was right
+        private int samples;
+        private Vector3D sumPosition1, sumPosition2, sumUp;
+        private double sumReach, sumSpan;
+
+        /// <param name="width">width of the screen (depth space)</param>
+        /// <param name="height">height of the screen (depth space)</param>
+        /// <param name="project">maps camera space to the screen</param>
+        public CalibrationPhase(double width, double height, Func<Point3D, Point> project)
+        {
+            this.width = width;
+            this.height = height;
+            this.project = project;
+        }
+
+        /// <summary>
+        /// The calibrated court, null until the calibration has succeeded
+        /// </summary>
+        public Court Court { get; private set; }
+
+        /// <summary>
+        /// True when the calibrated court has been shown long enough
+        /// </summary>
+        public bool IsFinished
+        {
+            get { return this.Court != null && this.doneSeconds > DoneSeconds; }
+        }
+
+        public string Message
+        {
+            get { return this.message; }
+        }
+
+        public string NoteOf(int player)
+        {
+            return this.notes[player];
+        }
+
+        public void Reset()
+        {
+            this.Court = null;
+            this.ids[0] = this.ids[1] = 0;
+            this.message = this.notes[0] = this.notes[1] = this.pendingKey = "";
+            this.pendingSeconds = this.doneSeconds = this.distance = 0;
+            this.ClearSamples();
+        }
+
+        /// <summary>
+        /// Advances the calibration by one frame
+        /// </summary>
+        /// <param name="players">the two players</param>
+        /// <param name="floor">floor plane of the body frame (normal = up, W = height of the sensor), all 0 if unknown</param>
+        public void Update(double dt, PlayerPose[] players, Vector4 floor)
+        {
+            dt = Math.Max(0, Math.Min(0.1, dt));
+            if (this.Court != null)
+            {
+                this.doneSeconds += dt;
+                return;
+            }
+
+            var up = new Vector3D(floor.X, floor.Y, floor.Z);
+            bool floorKnown = up.Length > 0.5;
+            if (!floorKnown)
+                up = new Vector3D(0, 1, 0);
+            up.Normalize();
+
+            string[] note = { "", "" };
+            string main = this.Check(players, up, note);
+            this.Show(main, note, dt);
+
+            if (main != null)
+            {
+                // a short drop-out only costs some time
+                this.heldSeconds -= 2 * dt;
+                if (this.heldSeconds <= 0)
+                    this.ClearSamples();
+                return;
+            }
+
+            this.heldSeconds += dt;
+            this.AddSample(players, up, floorKnown, floor.W);
+            if (this.heldSeconds >= HoldSeconds)
+                this.Court = this.BuildCourt();
+        }
+
+        // ---------------------------------------------------------------------
+        // checks
+        // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Finds out what the players have to correct
+        /// </summary>
+        /// <param name="note">receives an extra note per player</param>
+        /// <returns>the most important instruction, null if everything is right</returns>
+        private string Check(PlayerPose[] players, Vector3D up, string[] note)
+        {
+            string missing = null;
+            for (int p = 0; p < 2; p++)
+            {
+                if (players[p].Joints == null || players[p].Joints[JointType.SpineMid].TrackingState == TrackingState.NotTracked)
+                    missing = missing == null ? "Spieler " + (p + 1) + " ist nicht zu sehen" : "Stellt euch vor die Kamera";
+            }
+
+            if (missing != null)
+                return missing;
+
+            var edges = new Edge[2];
+            var stretched = new bool[2];
+            for (int p = 0; p < 2; p++)
+            {
+                if (this.ids[p] != players[p].TrackingId)
+                {
+                    this.ids[p] = players[p].TrackingId;
+                    this.spans[p] = 0;
+                    this.spanFromPose[p] = false;
+                    this.ClearSamples();
+                }
+
+                stretched[p] = this.MeasureArms(p, players[p], up);
+                edges[p] = EdgeNear(players[p], stretched[p]);
+                this.screenX[p] = this.project(players[p][JointType.SpineMid]).X;
+            }
+
+            Vector3D between = players[1][JointType.SpineMid] - players[0][JointType.SpineMid];
+            between -= up * Vector3D.DotProduct(between, up);
+            this.distance = between.Length;
+
+            double span = this.LargerSpan, tolerance = this.samples > 0 ? DistanceTolerance : 0;
+            bool tooClose = span > 0 && this.distance < span - tolerance;
+            bool tooFar = span > 0 && this.distance > MaxDistanceFactor * span + tolerance;
+
+            bool atSide = false;
+            for (int p = 0; p < 2; p++)
+                atSide |= edges[p] == Edge.Left || edges[p] == Edge.Right;
+
+            for (int p = 0; p < 2; p++)
+            {
+                switch (edges[p])
+                {
+                    case Edge.Left:
+                        note[p] = tooClose ? "Zu nah am Rand" : "Zu nah am Rand:\nzur Mitte →";
+                        break;
+                    case Edge.Right:
+                        note[p] = tooClose ? "Zu nah am Rand" : "Zu nah am Rand:\n← zur Mitte";
+                        break;
+                    case Edge.Near:
+                        note[p] = "Zu nah an der Kamera:\ngeh zurück";
+                        break;
+                    case Edge.Far:
+                        note[p] = "Zu weit von der Kamera:\nkomm nach vorn";
+                        break;
+                    default:
+                        note[p] = stretched[p] ? "" : "Arme ausstrecken";
+                        break;
+                }
+            }
+
+            // moving apart would lead out of the picture: it is wider further back
+            if (tooClose && atSide)
+                return "Geht beide weiter von der Kamera weg und dann weiter auseinander";
+            if (tooClose)
+                return "Geht weiter auseinander";
+            if (tooFar)
+                return "Kommt näher zusammen";
+            if (edges[0] != Edge.None || edges[1] != Edge.None)
+                return "Ihr müsst beide ganz im Bild sein";
+            if (!stretched[0] || !stretched[1])
+                return "Stellt euch gegenüber auf und streckt die Arme aus";
+            return null;
+        }
+
+        private double LargerSpan
+        {
+            get { return Math.Max(this.spans[0], this.spans[1]); }
+        }
+
+        /// <summary>
+        /// Measures the arm span along the bones, so it works in any direction; returns whether
+        /// the arms are stretched out. Before they have been, the span is an estimate.
+        /// </summary>
+        private bool MeasureArms(int p, PlayerPose pose, Vector3D up)
+        {
+            bool leftSeen, rightSeen, leftOut, rightOut;
+            double left = MeasureArm(pose, up, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft, out leftSeen, out leftOut);
+            double right = MeasureArm(pose, up, JointType.ShoulderRight, JointType.ElbowRight, JointType.WristRight, JointType.HandRight, JointType.HandTipRight, out rightSeen, out rightOut);
+            if (!leftSeen && !rightSeen)
+                return false;
+
+            // an arm hidden by the body: the other one counts twice
+            double span = leftSeen && rightSeen ? left + right : 2 * (leftSeen ? left : right);
+            bool stretched = (!leftSeen || leftOut) && (!rightSeen || rightOut);
+
+            if (stretched && !this.spanFromPose[p])
+            {
+                this.spanFromPose[p] = true;
+                this.spans[p] = span;
+            }
+            else if (stretched || !this.spanFromPose[p])
+            {
+                this.spans[p] += (span - this.spans[p]) * (this.spans[p] == 0 ? 1 : 0.2);
+            }
+
+            return stretched;
+        }
+
+        /// <summary>
+        /// Length from the spine to the finger tips
+        /// </summary>
+        private static double MeasureArm(PlayerPose pose, Vector3D up, JointType shoulder, JointType elbow, JointType wrist, JointType hand, JointType tip,
+                                         out bool seen, out bool stretched)
+        {
+            seen = pose.IsTracked(elbow) && pose.IsTracked(wrist);
+            double arm = (pose[elbow] - pose[shoulder]).Length + (pose[wrist] - pose[elbow]).Length;
+            Vector3D reach = pose[wrist] - pose[shoulder];
+            stretched = seen && reach.Length > StraightArm * arm && Math.Abs(Vector3D.DotProduct(reach, up)) < LevelArm * arm;
+            return (pose[shoulder] - pose[JointType.SpineShoulder]).Length + arm
+                 + (pose[hand] - pose[wrist]).Length + (pose[tip] - pose[hand]).Length;
+        }
+
+        /// <summary>
+        /// Edge of the field of view the player is too close to
+        /// </summary>
+        private static Edge EdgeNear(PlayerPose pose, bool stretched)
+        {
+            Point3D body = pose[JointType.SpineMid], head = pose[JointType.Head];
+            if (body.Z < MinDepth || head.Y > TanHalfHeight * head.Z - HeadMargin)
+                return Edge.Near;
+            if (body.Z > MaxDepth)
+                return Edge.Far;
+
+            Edge edge = SideEdge(body, BodyMargin);
+            if (edge != Edge.None || !stretched)
+                return edge;
+
+            foreach (JointType hand in new[] { JointType.HandLeft, JointType.HandRight })
+            {
+                if (pose.IsTracked(hand) && edge == Edge.None)
+                    edge = SideEdge(pose[hand], HandMargin);
+            }
+
+            return edge;
+        }
+
+        private static Edge SideEdge(Point3D p, double margin)
+        {
+            double limit = TanHalfWidth * p.Z - margin;
+            return p.X < -limit ? Edge.Left : p.X > limit ? Edge.Right : Edge.None;
+        }
+
+        /// <summary>
+        /// Takes over new instructions once they have been due for a moment
+        /// </summary>
+        private void Show(string main, string[] note, double dt)
+        {
+            main = main ?? "So stehen bleiben!";
+            string key = main + "|" + note[0] + "|" + note[1];
+            if (key == this.message + "|" + this.notes[0] + "|" + this.notes[1])
+            {
+                this.pendingSeconds = 0;
+                return;
+            }
+
+            this.pendingSeconds = key == this.pendingKey ? this.pendingSeconds + dt : 0;
+            this.pendingKey = key;
+            if (this.pendingSeconds < MessageDelay && this.message.Length > 0)
+                return;
+
+            this.message = main;
+            this.notes[0] = note[0];
+            this.notes[1] = note[1];
+            this.pendingSeconds = 0;
+        }
+
+        // ---------------------------------------------------------------------
+        // result
+        // ---------------------------------------------------------------------
+
+        private void ClearSamples()
+        {
+            this.heldSeconds = 0;
+            this.samples = 0;
+            this.sumPosition1 = this.sumPosition2 = this.sumUp = new Vector3D();
+            this.sumReach = this.sumSpan = 0;
+        }
+
+        private void AddSample(PlayerPose[] players, Vector3D up, bool floorKnown, double sensorHeight)
+        {
+            var onFloor = new Point3D[2];
+            double reach = 0;
+            for (int p = 0; p < 2; p++)
+            {
+                Point3D body = players[p][JointType.SpineMid];
+                Vector3D shoulder = (Vector3D)players[p][JointType.SpineShoulder];
+
+                // without a floor plane: the shoulders are about 0.8 arm spans above the floor
+                double bodyHeight = floorKnown
+                    ? Vector3D.DotProduct((Vector3D)body, up) + sensorHeight
+                    : 0.8 * this.spans[p] - Vector3D.DotProduct(shoulder - (Vector3D)body, up);
+                onFloor[p] = body - up * bodyHeight;
+                reach = Math.Max(reach, Vector3D.DotProduct(shoulder - (Vector3D)onFloor[p], up) + this.spans[p] / 2);
+            }
+
+            this.samples++;
+            this.sumPosition1 += (Vector3D)onFloor[0];
+            this.sumPosition2 += (Vector3D)onFloor[1];
+            this.sumUp += up;
+            this.sumReach += reach;
+            this.sumSpan += this.LargerSpan;
+        }
+
+        private Court BuildCourt()
+        {
+            Vector3D one = this.sumPosition1 / this.samples, two = this.sumPosition2 / this.samples;
+            Vector3D up = this.sumUp;
+            up.Normalize();
+            Vector3D axis = two - one;
+            axis -= up * Vector3D.DotProduct(axis, up);
+            double length = axis.Length;
+            axis.Normalize();
+
+            return new Court
+            {
+                FloorCenter = (Point3D)((one + two) / 2),
+                Axis = axis,
+                Side = Vector3D.CrossProduct(axis, up),
+                Up = up,
+                Length = length,
+                Width = this.sumSpan / this.samples,
+                Height = this.sumReach / this.samples
+            };
+        }
+
+        // ---------------------------------------------------------------------
+        // drawing
+        // ---------------------------------------------------------------------
+
+        public void Draw(DrawingContext dc, PlayerPose[] players)
+        {
+            if (this.Court != null)
+            {
+                this.DrawCourt(dc, players);
+                this.DrawCentered(dc, "SPIELFELD STEHT!", Neon.Heading, 14, Neon.Green, 10, true);
+                string size = string.Format(CultureInfo.GetCultureInfo("de-DE"), "{0:F2} m lang, {1:F2} m breit, {2:F2} m hoch",
+                                            this.Court.Length, this.Court.Width, this.Court.Height);
+                this.DrawCentered(dc, size, Neon.Body, 9, Neon.White, 32, false);
+                int rest = (int)Math.Ceiling(Math.Max(0, DoneSeconds - this.doneSeconds));
+                this.DrawCentered(dc, "Phase 3 folgt – Neustart in " + rest + " s", Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.height - 24, false);
+                return;
+            }
+
+            this.DrawCentered(dc, "SPIELFELD EINRICHTEN", Neon.Heading, 9, Neon.Green, 8, true);
+            bool right = this.samples > 0;
+            double bottom = this.DrawCentered(dc, this.message, Neon.Heading, 14, right ? Neon.Green : Neon.White, 24, true);
+
+            // countdown
+            if (right)
+            {
+                var bar = new Rect(this.width / 2 - 70, bottom + 6, 140, 8);
+                dc.DrawRectangle(Neon.Brush(Neon.Green), null, new Rect(bar.X, bar.Y, bar.Width * Math.Min(1, this.heldSeconds / HoldSeconds), bar.Height));
+                Neon.Rectangle(dc, bar, Neon.Green, 1);
+            }
+
+            this.DrawNotes(dc, players);
+
+            if (this.distance > 0 && this.LargerSpan > 0)
+            {
+                string numbers = string.Format(CultureInfo.GetCultureInfo("de-DE"), "Abstand {0:F2} m, richtig sind {1:F2} bis {2:F2} m",
+                                               this.distance, this.LargerSpan, MaxDistanceFactor * this.LargerSpan);
+                this.DrawCentered(dc, numbers, Neon.Body, 8, Neon.WithAlpha(Neon.White, 200), this.height - 24, false);
+            }
+        }
+
+        /// <summary>
+        /// Notes for the single players, below where they stand
+        /// </summary>
+        private void DrawNotes(DrawingContext dc, PlayerPose[] players)
+        {
+            const double NoteWidth = 170;
+            bool swapped = this.screenX[0] > this.screenX[1];
+            for (int p = 0; p < 2; p++)
+            {
+                if (this.notes[p].Length == 0)
+                    continue;
+
+                bool leftHalf = (p == 0) != swapped;
+                double min = leftHalf ? 6 : this.width / 2 + 3, max = leftHalf ? this.width / 2 - 3 - NoteWidth : this.width - 6 - NoteWidth;
+                double x = Math.Max(min, Math.Min(max, this.screenX[p] - NoteWidth / 2));
+                var text = Neon.Text("SPIELER " + (p + 1) + "\n" + this.notes[p], Neon.Heading, 9, players[p].Color, NoteWidth, TextAlignment.Center);
+                double y = this.height - 34 - text.Height;
+                dc.DrawRectangle(Neon.Brush(Colors.Black, 170), null, new Rect(x, y - 2, NoteWidth, text.Height + 4));
+                Neon.DrawText(dc, text, new Point(x, y), players[p].Color);
+            }
+        }
+
+        private double DrawCentered(DrawingContext dc, string s, Typeface face, double size, Color color, double y, bool glow)
+        {
+            var text = Neon.Text(s, face, size, color, this.width - 40, TextAlignment.Center);
+            Neon.DrawText(dc, text, new Point(20, y), color, glow);
+            return y + text.Height;
+        }
+
+        /// <summary>
+        /// Wire frame of the court: the ends in the colors of the players, lines between them in white
+        /// </summary>
+        private void DrawCourt(DrawingContext dc, PlayerPose[] players)
+        {
+            double[] across = { -1, 1, 1, -1 }, level = { 0, 0, 1, 1 };
+            for (int i = 0; i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                this.DrawEdge(dc, this.Court.At(-1, across[i], level[i]), this.Court.At(1, across[i], level[i]), Neon.White, 1);
+                this.DrawEdge(dc, this.Court.At(-1, across[i], level[i]), this.Court.At(-1, across[j], level[j]), players[0].Color, 1.6);
+                this.DrawEdge(dc, this.Court.At(1, across[i], level[i]), this.Court.At(1, across[j], level[j]), players[1].Color, 1.6);
+            }
+
+            // center line on the floor
+            this.DrawEdge(dc, this.Court.At(0, -1, 0), this.Court.At(0, 1, 0), Neon.White, 1);
+        }
+
+        private void DrawEdge(DrawingContext dc, Point3D a, Point3D b, Color color, double lineWidth)
+        {
+            // cut off what is too close to the sensor (or behind it) to be projected
+            const double NearPlane = 0.5;
+            if (a.Z < NearPlane && b.Z < NearPlane)
+                return;
+            if (a.Z < NearPlane)
+                a = b + (a - b) * ((b.Z - NearPlane) / (b.Z - a.Z));
+            else if (b.Z < NearPlane)
+                b = a + (b - a) * ((a.Z - NearPlane) / (a.Z - b.Z));
+
+            Point p = this.project(a), q = this.project(b);
+            if (IsFinite(p) && IsFinite(q))
+                Neon.Line(dc, p, q, color, lineWidth);
+        }
+
+        private static bool IsFinite(Point p)
+        {
+            return !double.IsNaN(p.X) && !double.IsInfinity(p.X) && !double.IsNaN(p.Y) && !double.IsInfinity(p.Y);
+        }
+    }
+}

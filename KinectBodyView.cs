@@ -16,6 +16,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using System.Windows;
     using System.Windows.Media;
     using System.Windows.Media.Imaging;
+    using System.Windows.Media.Media3D;
     using System.Xml.Linq;
 
     /// <summary>
@@ -152,6 +153,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.bodyColors = new List<Color>(Neon.BodyColors);
 
             this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.displayWidth, this.displayHeight);
+            this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
             this.Simulation = new SimulatedPlayer(this.displayWidth, this.displayHeight);
             this.OpenGrabLog();
 
@@ -177,6 +179,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Phase 1: team selection (owns the assemblies and their logos)
         /// </summary>
         private TeamSelectionPhase phase;
+
+        /// <summary>
+        /// Phase 2: calibration of the virtual court, runs when the team selection is done
+        /// </summary>
+        private CalibrationPhase calibration;
 
         /// <summary>
         /// Time of the previous body frame, for the phase's frame time
@@ -235,7 +242,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Should be called whenever a new BodyFrameArrivedEvent occurs
         /// </summary>
         /// <param name="bodies">Array of bodies to update</param>
-        public void UpdateBodyFrame(Body[] bodies)
+        /// <param name="floor">floor plane of the frame, all 0 if unknown</param>
+        public void UpdateBodyFrame(Body[] bodies, Vector4 floor)
         {
             this.frameNumber++;
 
@@ -247,7 +255,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             try
             {
-                this.DrawBodyFrame(bodies);
+                this.DrawBodyFrame(bodies, floor);
                 this.LogFrame(bodies, null);
             }
             catch (Exception ex)
@@ -261,7 +269,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Updates hands, grabs and the phase for one body frame, then draws the scene:
         /// phase (areas, info, logos) first, skeletons and hands on top
         /// </summary>
-        private void DrawBodyFrame(Body[] bodies)
+        private void DrawBodyFrame(Body[] bodies, Vector4 floor)
         {
             long now = this.clock.ElapsedMilliseconds;
             double dt = this.lastFrameMs < 0 ? 0 : (now - this.lastFrameMs) / 1000.0;
@@ -276,7 +284,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 if (!body.IsTracked)
                     continue;
 
-                Dictionary<JointType, Point> jointPoints = this.MapJoints(body);
+                Dictionary<JointType, Point> jointPoints = this.MapJoints(body.Joints);
                 tracked.Add(Tuple.Create(body, jointPoints));
                 people.Add(new TrackedPerson
                 {
@@ -291,10 +299,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             // test aid: simulated player 2 (F2), fed in like a tracked body
             Dictionary<JointType, Point> simJoints = null;
+            Dictionary<JointType, Joint> simJoints3D = null;
             if (this.Simulation.Active)
             {
                 this.Simulation.Update(now, dt, this.phase);
-                simJoints = this.Simulation.Joints();
+                if (this.phase.IsDone)
+                {
+                    simJoints3D = this.Simulation.CourtJoints(dt);
+                    simJoints = this.MapJoints(simJoints3D);
+                }
+                else
+                {
+                    simJoints = this.Simulation.Joints();
+                }
+
                 people.Add(new TrackedPerson
                 {
                     TrackingId = SimulatedPlayer.Id,
@@ -327,13 +345,34 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.phase.Update(now, dt);
             this.DropUngrabbable();
 
+            PlayerPose[] players = null;
+            if (this.phase.IsDone)
+            {
+                players = this.PlayerPoses(tracked, simJoints3D);
+                this.calibration.Update(dt, players, floor);
+                if (this.calibration.IsFinished)
+                {
+                    // phase 3 is not implemented yet: start over
+                    this.phase.Restart(now);
+                }
+            }
+
+            if (!this.phase.IsDone)
+            {
+                players = null;
+                this.calibration.Reset();
+            }
+
             // --- draw ---
             using (DrawingContext dc = this.drawingGroup.Open())
             {
                 // Draw a background to set the render size
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
 
-                this.phase.Draw(dc, now);
+                if (players != null)
+                    this.calibration.Draw(dc, players);
+                else
+                    this.phase.Draw(dc, now);
 
                 // spectators first, as dim grey wire frames without hand symbols; players on top in their color
                 foreach (var t in tracked)
@@ -415,7 +454,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Color color = player >= 0 ? this.phase.PlayerColor(player) : Neon.WithAlpha(Neon.Idle, 140);
             this.DrawBody(jt => true, joints, dc, color);
             if (player >= 0)
-                this.DrawHand(SimulatedPlayer.Id, this.Simulation.HandState, false, this.Simulation.Hand, color, dc);
+                this.DrawHand(SimulatedPlayer.Id, this.Simulation.HandState, false, joints[JointType.HandRight], color, dc);
 
             string label = "SIMULATION: " + (this.Simulation.Mode == SimulatedPlayer.SimMode.Bot ? "BOT" : "MAUS") + "  [F2]";
             var text = Neon.Text(label, Neon.Body, 7, Neon.WithAlpha(SimulatedPlayer.BodyColor, 200), this.displayWidth, TextAlignment.Center);
@@ -423,12 +462,43 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
+        /// The two players with their joints in camera space, for the phases after the team selection
+        /// </summary>
+        private PlayerPose[] PlayerPoses(List<Tuple<Body, Dictionary<JointType, Point>>> tracked, Dictionary<JointType, Joint> simulated)
+        {
+            var players = new PlayerPose[2];
+            for (int p = 0; p < 2; p++)
+            {
+                players[p] = new PlayerPose { TrackingId = this.phase.TrackingIdOf(p), Color = this.phase.PlayerColor(p) };
+                if (players[p].TrackingId == SimulatedPlayer.Id)
+                    players[p].Joints = simulated;
+                foreach (var t in tracked)
+                {
+                    if (t.Item1.TrackingId == players[p].TrackingId)
+                        players[p].Joints = t.Item1.Joints;
+                }
+            }
+
+            return players;
+        }
+
+        /// <summary>
+        /// Maps a point in camera space to the screen (depth space)
+        /// </summary>
+        private Point Project(Point3D p)
+        {
+            DepthSpacePoint d = this.coordinateMapper.MapCameraPointToDepthSpace(
+                new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z });
+            return new Point(d.X, d.Y);
+        }
+
+        /// <summary>
         /// Converts the joint positions of a body to depth (display) space
         /// </summary>
-        private Dictionary<JointType, Point> MapJoints(Body body)
+        private Dictionary<JointType, Point> MapJoints(IReadOnlyDictionary<JointType, Joint> joints)
         {
             var jointPoints = new Dictionary<JointType, Point>();
-            foreach (var entry in body.Joints)
+            foreach (var entry in joints)
             {
                 // sometimes the depth(Z) of an inferred joint may show as negative
                 // clamp down to 0.1f to prevent coordinatemapper from returning (-Infinity, -Infinity)

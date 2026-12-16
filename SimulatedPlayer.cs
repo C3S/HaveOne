@@ -11,6 +11,9 @@
 //           contain occasional short Unknown drop-outs like the real sensor.
 //   Mouse - the mouse is the right hand of the simulated player; left button = fist.
 //           Hold the mouse above the head for a moment to become player 2.
+// While the court is calibrated (phase 2), the bot stands on the right with its arms stretched
+// out; with the mouse, the mouse moves the whole body sideways and the left button stretches
+// out the arms.
 // The simulated person is fed into the same pipeline as a tracked body (player
 // assignment, grabbing, drawing), with its own TrackingId and wire frame color.
 //------------------------------------------------------------------------------
@@ -44,6 +47,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double CarrySpeed = 110;
         private const double DropOutChance = 0.03;  // per closed frame
 
+        // --- standing on the court, camera space (meters) ---
+        private const double CourtPlace = 1.0;
+        private const double CourtDepth = 2.4;
+        private const double CourtWalkSpeed = 1.5;   // meters per second
+        private const double DepthFocalLength = 365; // of the depth camera, pixels
+
         private readonly double width;
         private readonly double height;
         private readonly Random random = new Random();
@@ -57,6 +66,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Point mouse;
         private bool mouseDown;
         private bool mouseInside;
+        private double courtX = CourtPlace;
 
         public SimulatedPlayer(double width, double height)
         {
@@ -403,6 +413,54 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             j[JointType.HandTipRight] = h + dir * 9;
             j[JointType.ThumbRight] = h + normal * 5;
             return j;
+        }
+
+        /// <summary>
+        /// The simulated person on the court, in camera space: standing sideways to the sensor and
+        /// facing the opponent on the left, so one arm points towards the sensor, the other away
+        /// </summary>
+        public Dictionary<JointType, Joint> CourtJoints(double dt)
+        {
+            double goal = this.Mode == SimMode.Mouse ? (this.mouseInside ? (this.mouse.X - this.width / 2) * CourtDepth / DepthFocalLength : this.courtX)
+                                                     : CourtPlace;
+            double way = CourtWalkSpeed * Math.Max(0, Math.Min(0.1, dt));
+            this.courtX += Math.Max(-way, Math.Min(way, goal - this.courtX));
+            bool armsOut = this.Mode == SimMode.Bot || this.mouseDown;
+
+            var j = new Dictionary<JointType, Joint>();
+            Action<JointType, double, double, double> add = (type, x, y, z) => j[type] = new Joint
+            {
+                JointType = type,
+                Position = new CameraSpacePoint { X = (float)(this.courtX + x), Y = (float)y, Z = (float)(CourtDepth + z) },
+                TrackingState = TrackingState.Tracked
+            };
+
+            add(JointType.Head, 0, 0.72, 0);
+            add(JointType.Neck, 0, 0.56, 0);
+            add(JointType.SpineShoulder, 0, 0.48, 0);
+            add(JointType.SpineMid, 0, 0.2, 0);
+            add(JointType.SpineBase, 0, -0.1, 0);
+            this.AddSide(add, armsOut, -1, JointType.ShoulderRight, JointType.ElbowRight, JointType.WristRight, JointType.HandRight, JointType.HandTipRight,
+                         JointType.ThumbRight, JointType.HipRight, JointType.KneeRight, JointType.AnkleRight, JointType.FootRight);
+            this.AddSide(add, armsOut, 1, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft,
+                         JointType.ThumbLeft, JointType.HipLeft, JointType.KneeLeft, JointType.AnkleLeft, JointType.FootLeft);
+            return j;
+        }
+
+        private void AddSide(Action<JointType, double, double, double> add, bool armOut, int side, JointType shoulder, JointType elbow, JointType wrist,
+                             JointType hand, JointType tip, JointType thumb, JointType hip, JointType knee, JointType ankle, JointType foot)
+        {
+            const double ShoulderY = 0.44, ShoulderZ = 0.18;
+            double[] reach = { 0.28, 0.53, 0.61, 0.69 };
+            JointType[] arm = { elbow, wrist, hand, tip };
+            add(shoulder, 0, ShoulderY, side * ShoulderZ);
+            for (int i = 0; i < arm.Length; i++)
+                add(arm[i], 0, armOut ? ShoulderY : ShoulderY - reach[i], side * (armOut ? ShoulderZ + reach[i] : ShoulderZ + 0.04));
+            add(thumb, -0.04, armOut ? ShoulderY : ShoulderY - reach[2], side * (armOut ? ShoulderZ + reach[2] : ShoulderZ + 0.04));
+            add(hip, 0, -0.12, side * 0.1);
+            add(knee, -0.02, -0.5, side * 0.1);
+            add(ankle, 0, -0.9, side * 0.1);
+            add(foot, -0.12, -0.94, side * 0.1);
         }
     }
 }

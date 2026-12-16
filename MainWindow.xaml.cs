@@ -344,6 +344,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private void Reader_BodyFrameArrived(object sender, BodyFrameArrivedEventArgs e)
         {
             bool dataReceived = false;
+            Vector4 floor = new Vector4();
 
             using (BodyFrame bodyFrame = e.FrameReference.AcquireFrame())
             {
@@ -359,6 +360,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     // As long as those body objects are not disposed and not set to null in the array,
                     // those body objects will be re-used.
                     bodyFrame.GetAndRefreshBodyData(this.bodies);
+                    floor = bodyFrame.FloorClipPlane;
                     dataReceived = true;
                 }
             }
@@ -366,7 +368,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (dataReceived)
             {
                 // visualize the new body data
-                this.kinectBodyView.UpdateBodyFrame(this.bodies);
+                this.kinectBodyView.UpdateBodyFrame(this.bodies, floor);
 
                 // we may have lost/acquired bodies, so update the corresponding gesture detectors
                 if (this.bodies != null)

@@ -19,8 +19,9 @@
 // choice, as long as not both players have chosen. Players only act for themselves: in
 // the other player's area a logo shows no info, cannot be chosen and drifts back to the
 // middle as soon as it is let go. When both players have chosen,
-// the match starts (phase 2, not implemented yet: a placeholder banner is shown,
-// then it starts over).
+// a banner shows the pairing, then the calibration of the court follows (phase 2, see
+// CalibrationPhase). The players stay bound to their slots here; if one of them leaves or
+// is gone for too long, it goes back to the team selection.
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
@@ -60,9 +61,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long GestureHoldMs = 600;         // arms have to be up (or stretched out) this long
         private const long GestureRestMs = 200;         // arms have to be at rest this long before the next gesture
         private const double ReacquireRange = 60;       // a lost player is recognized again within this distance
-        private const long ReadyDurationMs = 10000;     // placeholder for phase 2
+        private const long ReadyDurationMs = 4000;      // how long the pairing is shown
 
-        private enum State { Selecting, Ready }
+        private enum State { Selecting, Ready, Done }
 
         [Flags]
         private enum Arms { None = 0, Left = 1, Right = 2, Both = 3, Out = 4 }
@@ -199,7 +200,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 if (player != null)
                     this.Bind(p, player, nowMs);
                 else if (nowMs - this.lastSeenMs[p] > PlayerAbsentResetMs)
-                    this.playerIds[p] = 0;
+                    this.Leave(p, nowMs);
             }
 
             foreach (var person in people)
@@ -219,7 +220,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 }
                 else if (track.Arms == Arms.Out)
                 {
-                    if (player >= 0 && !this.IsHolding(person.TrackingId))
+                    // later on, outstretched arms are used for the calibration
+                    if (this.IsSelecting && player >= 0 && !this.IsHolding(person.TrackingId))
                     {
                         this.chosenColors[player] = this.playerColors[player] = this.NextColor(player);
                         track.Armed = false;
@@ -367,6 +369,32 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
+        /// True when the pairing has been shown and the next phase is on
+        /// </summary>
+        public bool IsDone
+        {
+            get { return this.state == State.Done; }
+        }
+
+        /// <summary>
+        /// Back to the team selection; the players stay players
+        /// </summary>
+        public void Restart(long nowMs)
+        {
+            this.Unselect(0, nowMs);
+            this.Unselect(1, nowMs);
+            this.state = State.Selecting;
+        }
+
+        /// <summary>
+        /// TrackingId of the body bound to a player slot, 0 if the slot is free
+        /// </summary>
+        public ulong TrackingIdOf(int player)
+        {
+            return this.playerIds[player];
+        }
+
+        /// <summary>
         /// Team chosen by a player, null if none yet
         /// </summary>
         public HabitatAssembly SelectionOf(int player)
@@ -391,12 +419,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         this.Unselect(p, nowMs);
                 }
             }
-            else if (nowMs - this.readySinceMs > ReadyDurationMs)
+            else if (this.state == State.Ready && nowMs - this.readySinceMs > ReadyDurationMs)
             {
-                // phase 2 is not implemented yet: start over
-                this.Unselect(0, nowMs);
-                this.Unselect(1, nowMs);
-                this.state = State.Selecting;
+                this.state = State.Done;
             }
 
             foreach (var a in this.assemblies)
@@ -931,7 +956,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var start = Neon.Text("GET READY!", Neon.Heading, 9, Neon.Green, box.Width - 8, TextAlignment.Center);
             Neon.DrawText(dc, start, new Point(box.X + 4, y), Neon.Green, (nowMs / 400) % 2 == 0);
             y += start.Height + 6;
-            var note = Neon.Text("Phase 2 folgt – Neustart in " + rest.ToString(CultureInfo.InvariantCulture) + " s",
+            var note = Neon.Text("Gleich wird das Spielfeld eingerichtet: " + rest.ToString(CultureInfo.InvariantCulture) + " s",
                                  Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), box.Width - 8, TextAlignment.Center);
             Neon.DrawText(dc, note, new Point(box.X + 4, y), Neon.White, false);
         }
