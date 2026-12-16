@@ -11,12 +11,14 @@
 //           (dropping the logo on the zone or resting it there) or puts it back,
 //           and now and then changes its mind after choosing. Closed-hand drags
 //           contain occasional short Unknown drop-outs like the real sensor.
+//           It walks like Charlie Chaplin.
 //   Mouse - the mouse is the right hand of the simulated player; left button = fist.
 //           Hold the mouse above the head for a moment to become player 2.
 //           Only one of the two can be moved with the mouse at a time.
 // While the court is calibrated (phase 2), the bot stands on its side with its arms stretched
 // out; with the mouse, the mouse moves the whole body sideways and the left button stretches
-// out the arms. In the game (phase 3), the bot's right hand goes for the ball, not perfectly;
+// out the arms. In the game (phase 3), the bot goes for the ball with the hand on whose side it
+// comes, not perfectly; where its arm is too short, it steps aside or bends its knees;
 // with the mouse, the mouse is the right hand in the player's end of the box: left/right moves
 // it across, as seen on the screen, up/down changes its height.
 // The simulated person is fed into the same pipeline as a tracked body (player
@@ -59,6 +61,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double CourtHandSpeed = 1.3;   // of the bot, meters per second
         private const double CourtAimError = 0.32;   // largest error of the bot, meters in each direction
         private const double DepthFocalLength = 365; // of the depth camera, pixels
+        private const double UpperArm = 0.28;        // meters, as in StandingJoints
+        private const double Forearm = 0.25;
+        private const double Palm = 0.08;            // wrist to the middle of the hand, and from there to the finger tips
+        private const double ArmReach = UpperArm + Forearm + Palm - 0.005;
+        private const double HandsAhead = 0.2;       // in front of the body
 
         private readonly double width;
         private readonly double height;
@@ -77,7 +84,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private bool mouseInside;
         private double courtX;
         private double courtRaise;                   // up or down to the level of the real player, meters
-        private Point3D courtHand;
+        private readonly Point3D[] courtHands = new Point3D[2];   // 0 = playing hand, 1 = the other one
+        private int activeHand;                      // that goes for the ball
+        private double stepAside;                    // on the court, across, meters
+        private double kneeBend;                     // on the court, how much lower the body is, meters
+        private double feetAside;                    // the feet follow the body
+        private double crouch;                       // in the team selection, how much lower the body is, units
+        private bool goingHome;                      // in the team selection: the hand moves with the body, not the other way round
+        private double walkPhase;                    // two steps are 2 pi
+        private double walkSwing;                    // 0 = standing to 1 = walking
+        private int walkDirection = 1;
         private bool inGame;
         private bool ballComing;
         private Vector3D aimError;
@@ -176,10 +192,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.UpdateBot(nowMs, dt, phase);
             }
 
-            // the body follows the hand a little, but stays in its half
-            double fromMiddle = (this.Hand.X - this.width / 2) * this.side + 60;
-            double bodyGoal = this.width / 2 + this.side * Math.Max(this.width * 0.08, Math.Min(this.width / 2 - 25, fromMiddle));
-            this.BodyX += (bodyGoal - this.BodyX) * Math.Min(1, dt * 3);
+            this.FollowHand(dt);
 
             // occasional short drop-outs while the fist is closed, like the real sensor
             if (this.HandState == HandState.Closed && this.Mode == SimMode.Bot)
@@ -195,6 +208,127 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
         }
 
+        // --- proportions in the team selection, units (about 158 per meter) ---
+        private const double ShoulderHeight = 132;     // from the top of the picture
+        private const double ShoulderAside = 22;       // from the spine
+        private const double UpperArmUnits = 44;
+        private const double ForearmUnits = 47;        // to the middle of the hand
+        private const double ReachUnits = UpperArmUnits + ForearmUnits - 2;
+        private const double MaxCrouch = 70;
+
+        /// <summary>
+        /// Moves the body so that the hand is within reach: it walks, and it bends the knees for something low
+        /// </summary>
+        private void FollowHand(double dt)
+        {
+            const double BodySpeed = 230;   // units per second
+            double low = Math.Max(0, Math.Min(MaxCrouch, this.Hand.Y - ShoulderHeight - ReachUnits + 4));
+            this.crouch += (low - this.crouch) * Math.Min(1, dt * 8);
+
+            double up = this.Hand.Y - ShoulderHeight - this.crouch;
+            double aside = Math.Max(8, Math.Min(52, Math.Sqrt(Math.Max(0, ReachUnits * ReachUnits - up * up)) - 4));
+            double goal = this.goingHome && this.Mode == SimMode.Bot ? this.AreaMiddle : this.Hand.X + this.side * (aside + ShoulderAside);
+            goal = Math.Max(25, Math.Min(this.width - 25, goal));
+            double most = BodySpeed * dt;
+            double move = Math.Max(-most, Math.Min(most, (goal - this.BodyX) * Math.Min(1, dt * 7)));
+            this.BodyX += move;
+            this.Walk(move, dt);
+
+            // the arm does not get longer: the hand of the bot waits for the body (the mouse cannot)
+            if (this.Mode == SimMode.Bot)
+            {
+                var shoulder = new Point(this.BodyX - this.side * ShoulderAside, ShoulderHeight + this.crouch);
+                Vector arm = this.Hand - shoulder;
+                if (arm.Length > ReachUnits)
+                    this.Hand = shoulder + arm / arm.Length * ReachUnits;
+
+                // not through the shoulder, but around it on the outside: otherwise the arm would turn over in an instant
+                const double Around = 36;
+                if (arm.Length < Around)
+                    this.Hand = new Point(shoulder.X - this.side * Math.Sqrt(Around * Around - arm.Y * arm.Y), this.Hand.Y);
+            }
+        }
+
+        /// <summary>
+        /// Position of an elbow or a knee between two joints, for limbs of fixed length
+        /// </summary>
+        /// <param name="towards">direction to which it bends</param>
+        private static Point3D Bend(Point3D from, Point3D to, double upper, double lower, Vector3D towards)
+        {
+            Vector3D line = to - from;
+            double distance = Math.Max(0.001, line.Length);
+            line /= distance;
+
+            // slightly too far or too near: adapt instead of tearing off
+            double scale = Math.Max(1, distance / (upper + lower));
+            upper *= scale;
+            lower *= scale;
+            distance = Math.Max(distance, Math.Abs(upper - lower) + 0.001);
+
+            double along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
+            double aside = Math.Sqrt(Math.Max(0, upper * upper - along * along));
+            Vector3D direction = towards - line * Vector3D.DotProduct(towards, line);
+            if (direction.Length < 0.001)
+                return from + line * along;
+            direction.Normalize();
+            return from + line * along + direction * aside;
+        }
+
+        /// <summary>
+        /// Moves the legs along with the body, for Joints()
+        /// </summary>
+        private void Walk(double move, double dt)
+        {
+            const double StepLength = 13, WalkingSpeed = 12;   // units and units per second
+            if (dt <= 0)
+                return;
+
+            double speed = Math.Abs(move) / dt;
+            double swing = Math.Min(1, speed / WalkingSpeed);
+            this.walkSwing += (swing - this.walkSwing) * Math.Min(1, dt * 8);
+            this.walkPhase += Math.Min(Math.Abs(move) / StepLength * Math.PI, dt * 16);   // not faster than 5 steps per second
+            if (speed > 2)
+                this.walkDirection = move > 0 ? 1 : -1;
+        }
+
+        /// <summary>
+        /// The walk of Charlie Chaplin, seen from the front: feet turned outwards, the body waddles
+        /// from one leg to the other, the free leg swings out sideways with the toes up
+        /// </summary>
+        /// <param name="j">standing figure, put together as player 2</param>
+        private void Waddle(Dictionary<JointType, Point> j)
+        {
+            // bent knees first: everything above them is lower
+            foreach (JointType type in new List<JointType>(j.Keys))
+            {
+                if (type != JointType.AnkleLeft && type != JointType.AnkleRight && type != JointType.FootLeft && type != JointType.FootRight)
+                    j[type] += new Vector(0, this.crouch);
+            }
+
+            double wave = Math.Sin(this.walkPhase) * this.walkSwing;
+            double stride = Math.Cos(this.walkPhase) * this.walkSwing * 9 * this.walkDirection * this.side;
+            for (int leg = -1; leg <= 1; leg += 2)   // -1 = right leg, on the left of the picture
+            {
+                JointType knee = leg < 0 ? JointType.KneeRight : JointType.KneeLeft, ankle = leg < 0 ? JointType.AnkleRight : JointType.AnkleLeft,
+                          foot = leg < 0 ? JointType.FootRight : JointType.FootLeft;
+                double lift = Math.Max(0, -leg * wave);
+                Point a = j[ankle] + new Vector(leg * (3 + 10 * lift) - leg * stride, -16 * lift);
+                j[ankle] = a;
+
+                // the knees point outwards like the feet
+                Point hip = j[leg < 0 ? JointType.HipRight : JointType.HipLeft];
+                Point3D bent = Bend(new Point3D(hip.X, hip.Y, 0), new Point3D(a.X, a.Y, 0), 64, 61, new Vector3D(leg, 0, 0));
+                j[knee] = new Point(bent.X, bent.Y);
+                j[foot] = a + new Vector(leg * 17, 5 - 14 * lift);
+            }
+
+            // the upper part leans over the leg that stands
+            var lean = new RotateTransform(7 * wave, j[JointType.SpineBase].X, j[JointType.SpineBase].Y);
+            foreach (JointType type in new[] { JointType.Head, JointType.Neck, JointType.SpineShoulder, JointType.SpineMid, JointType.ShoulderLeft, JointType.ShoulderRight,
+                                               JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft, JointType.ThumbLeft })
+                j[type] = lean.Transform(j[type]);
+        }
+
         // ---------------------------------------------------------------------
         // bot
         // ---------------------------------------------------------------------
@@ -202,12 +336,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private void UpdateBot(long nowMs, double dt, TeamSelectionPhase phase)
         {
             int me = phase.PlayerOf(this.Id);
+            this.goingHome = !phase.IsSelecting || me < 0 || this.step == Step.Rest || this.step == Step.Chosen;
 
             if (!phase.IsSelecting || me < 0)
             {
                 // both have chosen: rest with open hand; not a player yet: raise the arm
                 this.HandState = HandState.Open;
-                bool join = me < 0 && phase.IsFree(this.slot);
+                // real people who are asked to join go first
+                bool join = me < 0 && phase.IsFree(this.slot) && phase.MaySimulatedJoin(nowMs);
                 this.MoveHand(join ? new Point(this.BodyX - this.side * 30, 70) : this.RestPosition(), ReachSpeed, dt);
                 this.step = phase.SelectionOf(Math.Max(0, me)) != null && me >= 0 ? Step.Chosen : Step.Rest;
                 return;
@@ -249,7 +385,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         if (this.Holding())
                         {
                             this.goal = new Point(this.AreaMiddle + (this.random.NextDouble() - 0.5) * 30,
-                                                  this.height * (0.45 + this.random.NextDouble() * 0.3));
+                                                  this.height * (0.42 + this.random.NextDouble() * 0.2));
                             this.step = Step.Carry;
                         }
                     }
@@ -276,7 +412,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     }
                     else
                     {
-                        this.goal = new Point(this.width / 2, this.height * (0.2 + this.random.NextDouble() * 0.6));
+                        this.goal = new Point(this.width / 2, this.height * (0.2 + this.random.NextDouble() * 0.4));
                         this.step = Step.PutBack;
                     }
 
@@ -380,7 +516,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var free = new List<HabitatAssembly>();
             foreach (var a in phase.Assemblies)
             {
-                if (a.GrabbedBy == null && !a.IsSelected && a.Center.X > this.width / 3 && a.Center.X < this.width * 2 / 3)
+                if (a.GrabbedBy == null && !a.IsSelected && a.Center.X > this.width / 3 && a.Center.X < this.width * 2 / 3
+                    && a.Center.Y > ShoulderHeight - ReachUnits + 20 && a.Center.Y < ShoulderHeight + ReachUnits + MaxCrouch - 20)
                     free.Add(a);
             }
 
@@ -407,7 +544,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private Point RestPosition()
         {
-            return new Point(this.BodyX - this.side * 26, this.height * 0.55);
+            return new Point(this.BodyX - this.side * (ShoulderAside + 6), ShoulderHeight + ReachUnits - 6);
         }
 
         // ---------------------------------------------------------------------
@@ -460,15 +597,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 [JointType.FootRight] = new Point(x - 22, 356),
             };
 
-            // right arm from the shoulder to the simulated hand, with a slight bend at the elbow
+            this.Waddle(j);
+
+            // Right arm from the shoulder to the simulated hand. The elbow is always on the same side of the line
+            // between them, so it never jumps: below a hand stretched out, outside a raised one, at the waist for a low one.
             Point s = j[JointType.ShoulderRight], h = mirror(this.Hand);
-            Vector arm = h - s;
-            double length = Math.Max(1, arm.Length);
-            Vector dir = arm / length, normal = new Vector(-dir.Y, dir.X);
-            if (normal.Y < 0)
-                normal = -normal;   // bend downwards
-            j[JointType.ElbowRight] = s + arm * 0.5 + normal * Math.Min(14, length * 0.15);
-            j[JointType.WristRight] = h - dir * 7;
+            Point3D elbow = Bend(new Point3D(s.X, s.Y, 0), new Point3D(h.X, h.Y, 0), UpperArmUnits, ForearmUnits, new Vector3D(h.Y - s.Y, s.X - h.X, 0));
+            j[JointType.ElbowRight] = new Point(elbow.X, elbow.Y);
+            Vector dir = h - j[JointType.ElbowRight];
+            dir /= Math.Max(1, dir.Length);
+            var normal = new Vector(-dir.Y, dir.X);
+            j[JointType.WristRight] = h - dir * 10;
             j[JointType.HandRight] = h;
             j[JointType.HandTipRight] = h + dir * 9;
             j[JointType.ThumbRight] = h + normal * 5;
@@ -491,7 +630,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (game != null && player >= 0)
             {
                 Dictionary<JointType, Joint> joints = this.StandingJoints(false);
-                this.MoveCourtHand(dt, game, player, joints);
+                this.MoveCourtHands(dt, game, player, joints);
                 return joints;
             }
 
@@ -517,57 +656,151 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Moves the playing hand for the game and puts it into the joints
+        /// Moves the hands for the game and puts them into the joints
         /// </summary>
-        private void MoveCourtHand(double dt, PongPhase game, int player, Dictionary<JointType, Joint> joints)
+        private void MoveCourtHands(double dt, PongPhase game, int player, Dictionary<JointType, Joint> joints)
         {
+            JointType[] hands = { JointType.HandRight, JointType.HandLeft };
             if (!this.inGame)
             {
-                CameraSpacePoint start = joints[this.HandJoint].Position;
-                this.courtHand = new Point3D(start.X, start.Y, start.Z);
+                for (int h = 0; h < 2; h++)
+                    this.courtHands[h] = PositionOf(joints[this.Own(hands[h])]);
                 this.inGame = true;
                 this.ballComing = false;
+                this.stepAside = this.kneeBend = this.feetAside = 0;
             }
 
+            // The hands are a little in front of the body, towards the opponent
+            var ahead = new Vector3D(-this.side * HandsAhead, 0, 0);
             if (this.Mode == SimMode.Mouse)
             {
+                // the other hand just hangs down
                 if (this.mouseInside)
-                    this.courtHand = game.PointInEnd(player, this.MouseAcross(game, player, this.mouse.X / this.width), 1 - this.mouse.Y / this.height);
-            }
-            else
-            {
-                bool coming;
-                Point3D goal = game.GoalFor(player, out coming);
-                if (coming && !this.ballComing)
-                    this.aimError = new Vector3D(0, (this.random.NextDouble() * 2 - 1) * CourtAimError, (this.random.NextDouble() * 2 - 1) * CourtAimError);
-                this.ballComing = coming;
-                if (coming)
-                    goal += this.aimError;
-
-                Vector3D way = goal - this.courtHand;
-                double step = CourtHandSpeed * dt;
-                this.courtHand += way.Length <= step ? way : way / way.Length * step;
+                    this.courtHands[0] = game.PointInEnd(player, this.MouseAcross(game, player, this.mouse.X / this.width), 1 - this.mouse.Y / this.height) + ahead;
+                this.MoveBody(dt, joints, 0, this.courtHands[0], true);
+                this.PutArm(joints, 0);
+                return;
             }
 
-            CameraSpacePoint s = joints[this.Own(JointType.ShoulderRight)].Position;
-            var shoulder = new Point3D(s.X, s.Y, s.Z);
-            Vector3D arm = this.courtHand - shoulder;
-            Action<JointType, double> put = (type, part) =>
+            const double RestAside = 0.28;     // hands waiting for the ball, from the middle of the body
+            const double ChangeHands = 0.08;   // the ball has to be this far on the other side
+
+            bool coming;
+            Point3D goal = game.GoalFor(player, out coming);
+            if (coming)
             {
-                Point3D p = shoulder + arm * part;
-                type = this.Own(type);
-                joints[type] = new Joint
+                // the playing hand is on the side of the sensor
+                double aside = goal.Z - CourtDepth;
+                if (!this.ballComing)
                 {
-                    JointType = type,
-                    Position = new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z },
-                    TrackingState = TrackingState.Tracked
-                };
+                    this.aimError = new Vector3D(0, (this.random.NextDouble() * 2 - 1) * CourtAimError, (this.random.NextDouble() * 2 - 1) * CourtAimError);
+                    this.activeHand = aside < 0 ? 0 : 1;
+                }
+                else if (Math.Abs(aside) > ChangeHands)
+                {
+                    this.activeHand = aside < 0 ? 0 : 1;   // it has bounced off a wall
+                }
+            }
+
+            this.ballComing = coming;
+            goal += this.aimError + ahead;
+            this.MoveBody(dt, joints, this.activeHand, goal, coming);
+
+            // waiting hands: relaxed, a bit lower and further ahead
+            Point3D middle = game.PointInEnd(player, 0.5, 0.5) + ahead * 1.7 + new Vector3D(0, -0.12 - this.kneeBend, this.stepAside);
+            for (int h = 0; h < 2; h++)
+            {
+                Point3D to = coming && h == this.activeHand ? goal : middle + new Vector3D(0, 0, h == 0 ? -RestAside : RestAside);
+                Vector3D way = to - this.courtHands[h];
+                double step = CourtHandSpeed * dt;
+                this.courtHands[h] += way.Length <= step ? way : way / way.Length * step;
+                this.PutArm(joints, h);
+            }
+        }
+
+        /// <summary>
+        /// Steps aside and bends the knees as far as necessary for a hand to reach a point, and back
+        /// </summary>
+        /// <param name="joints">standing figure, is changed</param>
+        private void MoveBody(double dt, Dictionary<JointType, Joint> joints, int hand, Point3D target, bool needed)
+        {
+            const double ComfortableReach = 0.92 * ArmReach;
+            const double MaxAside = 0.55, MaxBend = 0.42, Speed = 1.4;   // meters (per second)
+
+            double aside = 0, bend = 0;
+            if (needed)
+            {
+                Vector3D arm = target - PositionOf(joints[this.Own(hand == 0 ? JointType.ShoulderRight : JointType.ShoulderLeft)]);
+                bend = Math.Max(0, Math.Min(MaxBend, -arm.Y - 0.75 * ArmReach));
+                double up = arm.Y + bend;
+                double across = Math.Sqrt(Math.Max(0.01, ComfortableReach * ComfortableReach - up * up - arm.X * arm.X));
+                aside = Math.Max(-MaxAside, Math.Min(MaxAside, Math.Sign(arm.Z) * Math.Max(0, Math.Abs(arm.Z) - across)));
+            }
+
+            double most = Speed * dt;
+            this.stepAside += Math.Max(-most, Math.Min(most, aside - this.stepAside));
+            this.kneeBend += Math.Max(-most, Math.Min(most, bend - this.kneeBend));
+            double behind = this.stepAside - this.feetAside;
+            this.feetAside += Math.Max(-most, Math.Min(most, behind * Math.Min(1, dt * 8)));
+            double lift = Math.Min(0.06, Math.Abs(behind) * 0.4);   // the foot on the side to which it steps
+
+            var body = new Vector3D(0, -this.kneeBend, this.stepAside);
+            foreach (JointType type in new List<JointType>(joints.Keys))
+            {
+                bool isFoot = type == JointType.AnkleLeft || type == JointType.AnkleRight || type == JointType.FootLeft || type == JointType.FootRight;
+                Point3D p = PositionOf(joints[type]);
+                if (!isFoot)
+                {
+                    this.Put(joints, type, p + body);
+                    continue;
+                }
+
+                bool leading = (p.Z - CourtDepth) * behind > 0;
+                this.Put(joints, type, p + new Vector3D(0, leading ? lift : 0, this.feetAside));
+            }
+
+            // the knees bend towards the opponent
+            var ahead = new Vector3D(-this.side, 0, 0);
+            this.Put(joints, JointType.KneeLeft, Bend(PositionOf(joints[JointType.HipLeft]), PositionOf(joints[JointType.AnkleLeft]), 0.39, 0.4, ahead));
+            this.Put(joints, JointType.KneeRight, Bend(PositionOf(joints[JointType.HipRight]), PositionOf(joints[JointType.AnkleRight]), 0.39, 0.4, ahead));
+        }
+
+        private void Put(Dictionary<JointType, Joint> joints, JointType type, Point3D p)
+        {
+            joints[type] = new Joint
+            {
+                JointType = type,
+                Position = new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z },
+                TrackingState = TrackingState.Tracked
             };
-            put(JointType.ElbowRight, 0.46);
-            put(JointType.WristRight, 0.87);
-            put(JointType.HandRight, 1);
-            put(JointType.HandTipRight, 1.1);
-            put(JointType.ThumbRight, 1.02);
+        }
+
+        private static Point3D PositionOf(Joint joint)
+        {
+            return new Point3D(joint.Position.X, joint.Position.Y, joint.Position.Z);
+        }
+
+        /// <summary>
+        /// Puts an arm into the joints: the hand where it should be, but not further than the arm
+        /// reaches, the elbow bent down, backwards and a little outwards
+        /// </summary>
+        /// <param name="h">0 = playing hand, 1 = the other one</param>
+        private void PutArm(Dictionary<JointType, Joint> joints, int h)
+        {
+            Point3D shoulder = PositionOf(joints[this.Own(h == 0 ? JointType.ShoulderRight : JointType.ShoulderLeft)]);
+            Vector3D arm = this.courtHands[h] - shoulder;
+            if (arm.Length > ArmReach)
+                this.courtHands[h] = shoulder + arm / arm.Length * ArmReach;
+
+            Point3D hand = this.courtHands[h];
+            Point3D elbow = Bend(shoulder, hand, UpperArm, Forearm + Palm, new Vector3D(this.side * 0.4, -1, h == 0 ? -0.35 : 0.35));
+            Vector3D direction = hand - elbow;
+            direction.Normalize();
+            this.Put(joints, this.Own(h == 0 ? JointType.ElbowRight : JointType.ElbowLeft), elbow);
+            this.Put(joints, this.Own(h == 0 ? JointType.WristRight : JointType.WristLeft), hand - direction * Palm);
+            this.Put(joints, this.Own(h == 0 ? JointType.HandRight : JointType.HandLeft), hand);
+            this.Put(joints, this.Own(h == 0 ? JointType.HandTipRight : JointType.HandTipLeft), hand + direction * Palm);
+            this.Put(joints, this.Own(h == 0 ? JointType.ThumbRight : JointType.ThumbLeft), hand + direction * 0.02 + new Vector3D(0, 0.05, 0));
         }
 
         /// <summary>

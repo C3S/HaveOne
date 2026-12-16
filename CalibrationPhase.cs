@@ -49,18 +49,24 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     }
 
     /// <summary>
-    /// The virtual court, a box in camera space (meters): it reaches from player 1 to player 2,
+    /// The virtual court, a box in camera space (meters): it is as long as the players are apart,
+    /// always parallel to the screen (the players are moved to its ends, see PlayerTurn),
     /// is as wide as the larger arm span and begins at the height of the players' knees
     /// </summary>
     internal sealed class Court
     {
         public Point3D BottomCenter;   // middle of the lower side
-        public Vector3D Axis;     // unit vector on the floor from player 1 to player 2
+        public Vector3D Axis;     // unit vector from the end of player 1 to that of player 2, to the left or right as seen by the sensor
         public Vector3D Side;     // unit vector on the floor across
         public Vector3D Up;       // unit vector
         public double Length;
         public double Width;
         public double Height;
+
+        /// <summary>
+        /// For each player, the way from where they stood during the calibration to the middle of their end
+        /// </summary>
+        public Vector3D[] Shift;
 
         /// <summary>
         /// Point of the court; along: -1 = end of player 1, 1 = end of player 2,
@@ -70,6 +76,23 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             return this.BottomCenter + this.Axis * (along * this.Length / 2) + this.Side * (across * this.Width / 2)
                  + this.Up * (height * this.Height);
+        }
+
+        /// <summary>
+        /// Direction along the court that points to the right on the screen: everybody stays on the
+        /// side where the sensor sees them
+        /// </summary>
+        public Vector3D ScreenRight
+        {
+            get { return this.Axis.X >= 0 ? this.Axis : -this.Axis; }
+        }
+
+        /// <summary>
+        /// Direction across the court that points to the back of the picture: towards the sensor, see FromBehind
+        /// </summary>
+        public Vector3D ScreenBack
+        {
+            get { return Vector3D.CrossProduct(this.Up, this.ScreenRight); }
         }
 
         /// <summary>
@@ -85,9 +108,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             const double FocalLength = 365;   // as the depth camera, pixels
             const double MinDepth = 0.2;      // for somebody walking past the virtual camera
 
-            // player 2 stays on the side of the screen where the sensor sees them
-            Vector3D right = this.Axis.X >= 0 ? this.Axis : -this.Axis;
-            Vector3D away = Vector3D.CrossProduct(this.Up, right);   // towards the sensor
+            Vector3D right = this.ScreenRight, away = this.ScreenBack;
             double toFrontSide = FocalLength * Math.Max(this.Length / area.Width, this.Height / area.Height);
 
             Vector3D d = p - this.At(0, 0, 0.5);
@@ -490,14 +511,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Vector3D one = this.sumPosition1 / this.samples, two = this.sumPosition2 / this.samples;
             Vector3D up = this.sumUp;
             up.Normalize();
-            Vector3D axis = two - one;
+            Vector3D between = two - one;
+            between -= up * Vector3D.DotProduct(between, up);
+            double length = between.Length;
+
+            // X of the sensor, level; not the line between the players, who are rarely at the same distance from the sensor
+            var axis = new Vector3D(between.X >= 0 ? 1 : -1, 0, 0);
             axis -= up * Vector3D.DotProduct(axis, up);
-            double length = axis.Length;
             axis.Normalize();
+            Vector3D center = (one + two) / 2;
 
             return new Court
             {
-                BottomCenter = (Point3D)((one + two) / 2),
+                BottomCenter = (Point3D)center,
+                Shift = new[] { center - axis * (length / 2) - one, center + axis * (length / 2) - two },
                 Axis = axis,
                 Side = Vector3D.CrossProduct(axis, up),
                 Up = up,

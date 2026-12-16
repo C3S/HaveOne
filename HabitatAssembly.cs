@@ -112,6 +112,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public bool LeftArmUp;            // hand above the head
         public bool RightArmUp;
         public bool ArmsOut;              // both arms stretched out sideways
+        public bool IsSimulated;          // test aid, see SimulatedPlayer
     }
 
     /// <summary>

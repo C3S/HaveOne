@@ -5,9 +5,11 @@
 namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 {
     using System;
+    using System.Collections.Generic;
     using System.Globalization;
     using System.Windows;
     using System.Windows.Media;
+    using System.Windows.Media.Imaging;
 
     internal static class Neon
     {
@@ -45,6 +47,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public static Color WithAlpha(Color c, byte alpha)
         {
             return Color.FromArgb(alpha, c.R, c.G, c.B);
+        }
+
+        /// <param name="part">0 = a, 1 = b</param>
+        public static Color Mix(Color a, Color b, double part)
+        {
+            Func<byte, byte, byte> mix = (x, y) => (byte)Math.Round(x + (y - x) * part);
+            return Color.FromArgb(mix(a.A, b.A), mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B));
         }
 
         public static Brush Brush(Color c, byte alpha = 255)
@@ -99,32 +108,167 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Stroke(dc, g, c, width);
         }
 
+        // ---------------------------------------------------------------------
+        // Text. Laying out text and above all building the outlines of its letters for the glow
+        // is expensive: done for every text in every frame, it took most of the time between
+        // two frames of the sensor, and drawing the outlines kept WPF's render thread busy. So
+        // everything is kept and only made once per text, the glow as a bitmap.
+        // ---------------------------------------------------------------------
+
+        private const int MaxKeptTexts = 400;   // texts with changing numbers or colors pile up
+        private const int MaxKeptGlows = 150;
+
+        private static readonly Dictionary<Tuple<NeonText.Shape, Color>, NeonText> texts = new Dictionary<Tuple<NeonText.Shape, Color>, NeonText>();
+        private static readonly Dictionary<Tuple<NeonText.Shape, Color>, ImageDrawing> glows = new Dictionary<Tuple<NeonText.Shape, Color>, ImageDrawing>();
+
         /// <summary>
-        /// Creates text in one of the retro fonts
+        /// Text in one of the retro fonts
         /// </summary>
-        public static FormattedText Text(string text, Typeface face, double size, Color c, double maxWidth, TextAlignment align = TextAlignment.Left)
+        /// <param name="maxHeight">a longer text is cut off with an ellipsis; 0 = no limit</param>
+        public static NeonText Text(string text, Typeface face, double size, Color c, double maxWidth, TextAlignment align = TextAlignment.Left,
+                                    double maxHeight = 0, TextTrimming trimming = TextTrimming.CharacterEllipsis)
         {
-            var brush = new SolidColorBrush(c);   // keeps the alpha of c
-            brush.Freeze();
-            var t = new FormattedText(text, CultureInfo.GetCultureInfo("de-DE"), FlowDirection.LeftToRight, face, size, brush, 1.0);
-            t.MaxTextWidth = Math.Max(1, maxWidth);
-            t.TextAlignment = align;
-            return t;
+            var shape = new NeonText.Shape
+            {
+                Text = text, Face = face, Size = size, MaxWidth = Math.Max(1, maxWidth), Align = align, MaxHeight = maxHeight, Trimming = trimming
+            };
+            Tuple<NeonText.Shape, Color> key = Tuple.Create(shape, c);
+            NeonText result;
+            if (!texts.TryGetValue(key, out result))
+            {
+                if (texts.Count >= MaxKeptTexts)
+                    texts.Clear();
+                result = new NeonText(shape, c);
+                texts[key] = result;
+            }
+
+            return result;
         }
 
         /// <summary>
         /// Draws text with a soft glow around the glyphs
         /// </summary>
-        public static void DrawText(DrawingContext dc, FormattedText t, Point origin, Color c, bool glow = true)
+        public static void DrawText(DrawingContext dc, NeonText t, Point origin, Color c, bool glow = true)
         {
+            var move = new TranslateTransform(origin.X, origin.Y);
+            move.Freeze();
+            dc.PushTransform(move);
             if (glow)
             {
-                Geometry g = t.BuildGeometry(origin);
-                g.Freeze();
-                dc.DrawGeometry(null, Pen(c, 1.4, 45), g);
+                Tuple<NeonText.Shape, Color> key = Tuple.Create(t.Key, c);
+                ImageDrawing image;
+                if (!glows.TryGetValue(key, out image))
+                {
+                    if (glows.Count >= MaxKeptGlows)
+                        glows.Clear();
+                    image = t.BuildGlow(Pen(c, 1.4, 45));
+                    glows[key] = image;
+                }
+
+                dc.DrawDrawing(image);
             }
 
-            dc.DrawText(t, origin);
+            dc.DrawDrawing(t.Glyphs);
+            dc.Pop();
+        }
+    }
+
+    /// <summary>
+    /// A text that has been laid out, see Neon.Text
+    /// </summary>
+    internal sealed class NeonText
+    {
+        /// <summary>
+        /// Everything that determines a text except the color
+        /// </summary>
+        internal struct Shape : IEquatable<Shape>
+        {
+            public string Text;
+            public Typeface Face;
+            public double Size, MaxWidth, MaxHeight;
+            public TextAlignment Align;
+            public TextTrimming Trimming;
+
+            public bool Equals(Shape other)
+            {
+                return this.Text == other.Text && ReferenceEquals(this.Face, other.Face) && this.Size == other.Size && this.MaxWidth == other.MaxWidth
+                    && this.MaxHeight == other.MaxHeight && this.Align == other.Align && this.Trimming == other.Trimming;
+            }
+
+            public override bool Equals(object other)
+            {
+                return other is Shape && this.Equals((Shape)other);
+            }
+
+            public override int GetHashCode()
+            {
+                return this.Text.GetHashCode() ^ this.Size.GetHashCode() ^ (this.MaxWidth.GetHashCode() * 31);
+            }
+        }
+
+        private readonly FormattedText text;
+
+        public NeonText(Shape shape, Color c)
+        {
+            this.Key = shape;
+            var brush = new SolidColorBrush(c);   // keeps the alpha of c
+            brush.Freeze();
+            this.text = new FormattedText(shape.Text, CultureInfo.GetCultureInfo("de-DE"), FlowDirection.LeftToRight, shape.Face, shape.Size, brush, 1.0);
+            this.text.MaxTextWidth = shape.MaxWidth;
+            this.text.TextAlignment = shape.Align;
+            if (shape.MaxHeight > 0)
+            {
+                this.text.MaxTextHeight = shape.MaxHeight;
+                this.text.Trimming = shape.Trimming;
+            }
+
+            this.Height = this.text.Height;
+            var glyphs = new DrawingGroup();
+            using (DrawingContext dc = glyphs.Open())
+                dc.DrawText(this.text, new Point());
+            glyphs.Freeze();
+            this.Glyphs = glyphs;
+        }
+
+        public Shape Key { get; private set; }
+
+        public double Height { get; private set; }
+
+        /// <summary>
+        /// The finished text with its upper left corner at 0, 0
+        /// </summary>
+        public Drawing Glyphs { get; private set; }
+
+        /// <summary>
+        /// Picture of the outlines of the letters, to be drawn behind the text
+        /// </summary>
+        public ImageDrawing BuildGlow(Pen pen)
+        {
+            const double PixelsPerUnit = 3;   // the scene is 424 units high; faint and soft, so enough for large screens, too
+            var result = new ImageDrawing();
+            Geometry outline = this.text.BuildGeometry(new Point());
+            Rect bounds = outline.Bounds;
+            if (!bounds.IsEmpty)
+            {
+                bounds.Inflate(pen.Thickness, pen.Thickness);
+                int w = (int)Math.Ceiling(bounds.Width * PixelsPerUnit), h = (int)Math.Ceiling(bounds.Height * PixelsPerUnit);
+                var visual = new DrawingVisual();
+                using (DrawingContext dc = visual.RenderOpen())
+                {
+                    dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+                    dc.DrawGeometry(null, pen, outline);
+                    dc.Pop();
+                }
+
+                var bitmap = new RenderTargetBitmap(w, h, 96 * PixelsPerUnit, 96 * PixelsPerUnit, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                bitmap.Freeze();
+                result.ImageSource = bitmap;
+                result.Rect = new Rect(bounds.X, bounds.Y, w / PixelsPerUnit, h / PixelsPerUnit);
+            }
+
+            result.Freeze();
+            return result;
         }
     }
 }

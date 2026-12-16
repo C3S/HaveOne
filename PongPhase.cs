@@ -40,7 +40,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double Steering = 0.7;            // sideways direction for a hit at the edge of the paddle
 
         // --- hands ---
-        private const double HandSmoothing = 0.6;       // part of the way to the new position per frame
+        private const double HandSmoothing = 0.5;       // part of the way to the new position per frame when the hand is almost still, against jitter
+        private const double FastHand = 0.05;           // from this way per frame on, meters, the paddle follows at once
         private const double HandKeepSeconds = 0.4;     // a paddle stays this long when its hand is hidden
 
         private enum State { Off, Countdown, Serve, Play, Point, Over }
@@ -217,24 +218,25 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Where a player should hold a hand now (camera space): where the ball will arrive, or
-        /// the middle while it flies away. For the simulated player.
+        /// Where a player should hold a hand now (camera space, before the player is moved to the
+        /// end of the court): where the ball will arrive, or the middle while it flies away. For
+        /// the simulated player.
         /// </summary>
         public Point3D GoalFor(int player, out bool coming)
         {
             double end = player == 0 ? -this.HalfLength : this.HalfLength;
             coming = this.state == State.Play && this.velocity.X * end > 0;
-            return coming ? this.ToCamera(new Point3D(end, this.ball.Y, this.ball.Z))
-                          : this.ToCamera(new Point3D(end, (this.Bottom + this.Top) / 2, 0));
+            return (coming ? this.ToCamera(new Point3D(end, this.ball.Y, this.ball.Z))
+                           : this.ToCamera(new Point3D(end, (this.Bottom + this.Top) / 2, 0))) - this.court.Shift[player];
         }
 
         /// <summary>
-        /// Point in a player's end of the box (camera space); across and up: 0 to 1
+        /// Point in a player's end of the box (camera space, as for GoalFor); across and up: 0 to 1
         /// </summary>
         public Point3D PointInEnd(int player, double across, double up)
         {
             return this.ToCamera(new Point3D(player == 0 ? -this.HalfLength : this.HalfLength,
-                                             this.Bottom + up * (this.Top - this.Bottom), (across * 2 - 1) * this.HalfWidth));
+                                             this.Bottom + up * (this.Top - this.Bottom), (across * 2 - 1) * this.HalfWidth)) - this.court.Shift[player];
         }
 
         // ---------------------------------------------------------------------
@@ -259,7 +261,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Vector3D d = player[hand] - this.court.BottomCenter;
             double y = Clamp(Vector3D.DotProduct(d, this.court.Up), this.Bottom, this.Top);
             double z = Clamp(Vector3D.DotProduct(d, this.court.Side), -this.HalfWidth, this.HalfWidth);
-            double part = paddle.IsActive ? HandSmoothing : 1;
+            double way = Math.Max(Math.Abs(y - paddle.Y), Math.Abs(z - paddle.Z));
+            double part = paddle.IsActive ? Math.Min(1, HandSmoothing + (1 - HandSmoothing) * way / FastHand) : 1;
             paddle.Y += (y - paddle.Y) * part;
             paddle.Z += (z - paddle.Z) * part;
             paddle.UnseenSeconds = 0;
@@ -412,6 +415,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 for (int p = 0; p < 2; p++)
                     for (int hand = 0; hand < 2; hand++)
                         this.DrawPaddle(dc, p, this.paddles[p, hand], players[p].Color);
+                for (int p = 0; p < 2; p++)
+                {
+                    this.DrawHandLine(dc, p, this.paddles[p, 0], players[p], JointType.HandLeft);
+                    this.DrawHandLine(dc, p, this.paddles[p, 1], players[p], JointType.HandRight);
+                }
+
                 this.DrawBall(dc);
             }
         }
@@ -552,6 +561,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
+        /// Thin line from a hand to the middle of its paddle: a hand stretched out towards the
+        /// opponent is in front of its paddle and may cover the other one on the screen
+        /// </summary>
+        private void DrawHandLine(DrawingContext dc, int p, Paddle paddle, PlayerPose player, JointType hand)
+        {
+            if (!paddle.IsActive || player.Joints == null || !player.IsTracked(hand))
+                return;
+
+            Vector3D d = player[hand] - this.court.BottomCenter;
+            var from = new Point3D(Vector3D.DotProduct(d, this.court.Axis), Vector3D.DotProduct(d, this.court.Up), Vector3D.DotProduct(d, this.court.Side));
+            this.DrawLine(dc, from, new Point3D(p == 0 ? -this.HalfLength : this.HalfLength, paddle.Y, paddle.Z), Neon.WithAlpha(player.Color, 220), 1, false);
+        }
+
+        /// <summary>
         /// Player whose end is on the left of the screen
         /// </summary>
         private int LeftPlayer()
@@ -582,9 +605,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 dc.DrawImage(this.teams[p].Logo, new Rect(logoX, 6, LogoSize, LogoSize));
                 double nameWidth = middle - 10 - ScoreWidth - LogoSize - 18;
                 var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, players[p].Color,
-                                     nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right);
-                name.MaxTextHeight = LogoSize + 4;
-                name.Trimming = TextTrimming.CharacterEllipsis;
+                                     nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right, LogoSize + 4);
                 Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), players[p].Color);
             }
         }
@@ -599,9 +620,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             this.DrawCentered(dc, "SPIELER " + (winner + 1) + " GEWINNT!", 16, players[winner].Color, box.Y + 14);
             dc.DrawImage(this.teams[winner].Logo, new Rect(this.width / 2 - LogoSize / 2, box.Y + 46, LogoSize, LogoSize));
-            var name = Neon.Text(this.teams[winner].Name.ToUpperInvariant(), Neon.Heading, 10, Neon.White, box.Width - 20, TextAlignment.Center);
-            name.MaxTextHeight = 45;
-            name.Trimming = TextTrimming.CharacterEllipsis;
+            var name = Neon.Text(this.teams[winner].Name.ToUpperInvariant(), Neon.Heading, 10, Neon.White, box.Width - 20, TextAlignment.Center, 45);
             Neon.DrawText(dc, name, new Point(box.X + 10, box.Y + 46 + LogoSize + 12), Neon.White);
 
             int rest = (int)Math.Ceiling(Math.Max(0, OverSeconds - this.stateSeconds));

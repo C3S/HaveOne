@@ -203,6 +203,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private double viewPart = 0;    // 0 = picture of the sensor, 1 = from behind the court
 
         /// <summary>
+        /// The same, but starting and stopping softly
+        /// </summary>
+        private double ViewProgress
+        {
+            get { return this.viewPart * this.viewPart * (3 - 2 * this.viewPart); }
+        }
+
+        /// <summary>
+        /// Turns the players towards each other on the court
+        /// </summary>
+        private readonly PlayerTurn[] turns = { new PlayerTurn(), new PlayerTurn() };
+
+        /// <summary>
         /// Time of the previous body frame, for the phase's frame time
         /// </summary>
         private long lastFrameMs = -1;
@@ -343,6 +356,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     TrackingId = simulation.Id,
                     X = simJoints[i][JointType.SpineMid].X,
                     Color = SimulatedPlayer.BodyColor,
+                    IsSimulated = true,
                     LeftArmUp = armUp && simulation.HandJoint == JointType.HandLeft,
                     RightArmUp = armUp && simulation.HandJoint == JointType.HandRight
                 });
@@ -378,11 +392,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.phase.IsDone)
             {
                 players = this.PlayerPoses(tracked, simJoints3D);
+                for (int p = 0; p < 2; p++)
+                {
+                    if (this.calibration.Court == null)
+                        this.turns[p].Reset();
+                    else if (players[p].Joints != null)
+                        players[p].Joints = this.turns[p].Apply(p, players[p], this.calibration.Court, this.ViewProgress, dt);
+                }
+
                 if (this.pong.IsRunning)
                 {
                     this.pong.Update(dt, players);
                     if (this.pong.IsFinished)
-                        this.phase.Restart(now);
+                        this.phase.Restart(now, people);
                 }
                 else
                 {
@@ -419,7 +441,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 foreach (var t in tracked)
                 {
                     if (this.phase.PlayerOf(t.Item1.TrackingId) < 0)
-                        this.DrawBody(Tracked(t.Item1), this.OnScreen(t.Item1.Joints, t.Item2), dc, Neon.WithAlpha(Neon.Idle, 140));
+                        this.DrawBody(Tracked(t.Item1), this.OnScreen(t.Item1.Joints, t.Item2), dc, this.phase.SpectatorColor(t.Item1.TrackingId, now));
                 }
 
                 foreach (var t in tracked)
@@ -428,7 +450,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     if (player < 0)
                         continue;
                     Color color = this.phase.PlayerColor(player);
-                    Dictionary<JointType, Point> points = this.OnScreen(t.Item1.Joints, t.Item2);
+                    Dictionary<JointType, Point> points = this.OnScreen(JointsOnCourt(players, player) ?? t.Item1.Joints, t.Item2);
                     this.DrawClippedEdges(t.Item1, dc);
                     this.DrawBody(Tracked(t.Item1), points, dc, color);
                     this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, points[JointType.HandLeft], color, dc);
@@ -438,10 +460,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 for (int i = 0; i < 2; i++)
                 {
                     if (simJoints[i] != null)
-                        this.DrawSimulation(this.Simulations[i], this.OnScreen(simJoints3D[i], simJoints[i]), dc);
+                        this.DrawSimulation(this.Simulations[i], this.OnScreen(JointsOnCourt(players, this.phase.PlayerOf(this.Simulations[i].Id)) ?? simJoints3D[i], simJoints[i]), dc, now);
                 }
 
                 this.DrawSimulationNote(dc);
+
+                if (players == null)
+                    this.phase.DrawInvitation(dc, now);
 
                 if (players != null && this.pong.IsRunning)
                     this.pong.DrawTexts(dc, players);
@@ -522,13 +547,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary>
         /// Draws a simulated body like a real one
         /// </summary>
-        private void DrawSimulation(SimulatedPlayer simulation, Dictionary<JointType, Point> joints, DrawingContext dc)
+        private void DrawSimulation(SimulatedPlayer simulation, Dictionary<JointType, Point> joints, DrawingContext dc, long now)
         {
             int player = this.phase.PlayerOf(simulation.Id);
-            Color color = player >= 0 ? this.phase.PlayerColor(player) : Neon.WithAlpha(Neon.Idle, 140);
+            Color color = player >= 0 ? this.phase.PlayerColor(player) : this.phase.SpectatorColor(simulation.Id, now);
             this.DrawBody(jt => true, joints, dc, color);
             if (player >= 0)
                 this.DrawHand(simulation.Id, simulation.HandState, simulation.HandJoint == JointType.HandLeft, joints[simulation.HandJoint], color, dc);
+
+            // in the game, the bot uses both hands
+            if (player >= 0 && this.pong.IsRunning && simulation.Mode == SimulatedPlayer.SimMode.Bot)
+            {
+                bool left = simulation.HandJoint != JointType.HandLeft;
+                this.DrawHand(simulation.Id, simulation.HandState, left, joints[left ? JointType.HandLeft : JointType.HandRight], color, dc);
+            }
         }
 
         /// <summary>
@@ -600,9 +632,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.viewPart >= 1)
                 return behind;
 
-            double part = this.viewPart * this.viewPart * (3 - 2 * this.viewPart);   // starts and stops softly
             Point sensor = this.ProjectToDepth(p);
-            return sensor + (behind - sensor) * part;
+            return sensor + (behind - sensor) * this.ViewProgress;
+        }
+
+        /// <summary>
+        /// Joints of a player as moved to the court, see PlayerTurn; null for spectators and during the team selection
+        /// </summary>
+        private static IReadOnlyDictionary<JointType, Joint> JointsOnCourt(PlayerPose[] players, int player)
+        {
+            return players == null || player < 0 ? null : players[player].Joints;
         }
 
         /// <summary>
@@ -960,6 +999,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     floor.Y.ToString("F3", ci),
                     floor.Z.ToString("F3", ci),
                     floor.W.ToString("F3", ci),
+                    this.turns[0].Angle.ToString("F0", ci),
+                    this.turns[1].Angle.ToString("F0", ci),
                     errorField
                 }));
             }
@@ -986,9 +1027,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.grabLog = new StreamWriter(this.GrabLogPath, false) { AutoFlush = true };
 
                 this.frameLog = new StreamWriter(Path.Combine(dir, "frames-" + stamp + ".csv"), false) { AutoFlush = true };
-                this.frameLog.WriteLine("t_ms,frame,bodyCount,tracked,trackedIds,floorX,floorY,floorZ,floorW,error");
+                this.frameLog.WriteLine("t_ms,frame,bodyCount,tracked,trackedIds,floorX,floorY,floorZ,floorW,turn1,turn2,error");
 
-                this.grabLog.WriteLine("t_ms,frame,trackingId,hand,state,confidence,handX,handY,grabTarget,msSinceClosed,releaseCount,targetX,targetY,targetSize");
+                this.grabLog.WriteLine("t_ms,frame,trackingId,hand,state,confidence,handX,handY,grabTarget,msSinceClosed,releaseCount,targetX,targetY,targetSize,cameraX,cameraY,cameraZ");
                 Debug.WriteLine("Grab log: " + this.GrabLogPath);
             }
             catch (Exception ex)
@@ -1030,6 +1071,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 cols.AddRange(new[] { "", "", "", "", "", "" });
             }
+
+            CameraSpacePoint p = body.Joints[leftHand ? JointType.HandLeft : JointType.HandRight].Position;
+            cols.Add(p.X.ToString("F2", ci));
+            cols.Add(p.Y.ToString("F2", ci));
+            cols.Add(p.Z.ToString("F2", ci));
 
             try
             {

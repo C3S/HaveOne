@@ -22,6 +22,8 @@
 // a banner shows the pairing, then the calibration of the court (phase 2, see
 // CalibrationPhase) and the game (phase 3, see PongPhase) follow. The players stay bound to their slots here; if one of them leaves or
 // is gone for too long, it goes back to the team selection.
+// After a game, the players stay players, unless somebody is watching: then both slots are
+// freed, and first the spectators, then the former players are asked to play (see Invitation).
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
@@ -65,6 +67,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private const long LeaveHoldInGameMs = 2500;    // both arms up to leave during the game, where hands go up for high balls, too
 
+        // --- asking people to play after a game ---
+        private const long SpectatorMs = 1000;          // somebody seen for a shorter time may be a mistake of the sensor
+        private const double InvitationTop = 0.54;      // position of the question, as parts of the screen height
+        private const double InvitationBottom = 0.85;
+
+        /// <summary>
+        /// Wire frames of spectators
+        /// </summary>
+        public static readonly Color NeutralColor = Neon.WithAlpha(Neon.Idle, 140);
+
         private enum State { Selecting, Ready, Done }
 
         [Flags]
@@ -94,6 +106,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly ulong[] playerIds = new ulong[2];   // TrackingId bound to each player, 0 = free
         private readonly double[] lastX = new double[2];
         private readonly Dictionary<ulong, GestureTrack> gestures = new Dictionary<ulong, GestureTrack>();
+        private readonly Invitation invitation = new Invitation();
         private State state = State.Selecting;
         private readonly DashStyle zoneDash = new DashStyle(new double[] { 3, 2 }, 0);
         private long readySinceMs;
@@ -230,9 +243,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         track.Armed = false;
                     }
                 }
-                else if (player < 0)
+                else if (player < 0 && this.invitation.MayJoin(person))
                 {
                     int slot = track.Arms == Arms.Left ? 0 : 1;
+                    if (this.invitation.IsActive && !person.IsSimulated && !this.IsFree(slot) && this.IsFree(1 - slot))
+                        slot = 1 - slot;   // they were asked to raise any arm
                     if (this.playerIds[slot] == 0 || (!this.playerPresent[slot] && nowMs - this.lastSeenMs[slot] > TakeOverMs))
                     {
                         // a new player does not inherit the choice of the previous one
@@ -246,6 +261,36 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     }
                 }
             }
+
+            this.UpdateInvitation(nowMs, people);
+        }
+
+        /// <summary>
+        /// Whether a simulated player may raise its arm: real people are asked first after a game
+        /// </summary>
+        public bool MaySimulatedJoin(long nowMs)
+        {
+            return this.invitation.MaySimulatedJoin(nowMs);
+        }
+
+        private int FreePlaces
+        {
+            get { return (this.IsFree(0) ? 1 : 0) + (this.IsFree(1) ? 1 : 0); }
+        }
+
+        private void UpdateInvitation(long nowMs, IList<TrackedPerson> people)
+        {
+            this.invitation.Update(nowMs, people, this.FreePlaces, person => this.IsSpectator(person, nowMs), id => this.PlayerOf(id) >= 0);
+        }
+
+        /// <summary>
+        /// Whether somebody is a real person without a place
+        /// </summary>
+        private bool IsSpectator(TrackedPerson person, long nowMs)
+        {
+            GestureTrack track;
+            return !person.IsSimulated && this.PlayerOf(person.TrackingId) < 0
+                && this.gestures.TryGetValue(person.TrackingId, out track) && nowMs - track.FirstSeenMs >= SpectatorMs;
         }
 
         /// <summary>
@@ -385,13 +430,32 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public bool GameRunning { get; set; }
 
         /// <summary>
-        /// Back to the team selection; the players stay players
+        /// Back to the team selection after a game. The players stay players if nobody else is
+        /// there; otherwise they make room, and people are asked to play, spectators first.
         /// </summary>
-        public void Restart(long nowMs)
+        public void Restart(long nowMs, IList<TrackedPerson> people)
         {
             this.Unselect(0, nowMs);
             this.Unselect(1, nowMs);
             this.state = State.Selecting;
+
+            bool watched = false;
+            foreach (var person in people)
+                watched |= this.IsSpectator(person, nowMs);
+            if (!watched)
+                return;
+
+            this.invitation.Start(this.playerIds);
+            for (int p = 0; p < 2; p++)
+            {
+                // an arm still raised from the game does not count as a wish to play again
+                GestureTrack track;
+                if (this.gestures.TryGetValue(this.playerIds[p], out track))
+                    track.Armed = false;
+                this.Leave(p, nowMs);
+            }
+
+            this.UpdateInvitation(nowMs, people);
         }
 
         /// <summary>
@@ -803,6 +867,34 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (this.state == State.Ready)
                 this.DrawReadyBanner(dc, nowMs);
+
+            // dark background for the question whether somebody wants to play, behind the wire frames
+            if (this.invitation.IsActive && this.FreePlaces == 2)
+            {
+                dc.DrawRectangle(Neon.Brush(Colors.Black, 225), null,
+                                 new Rect(0, this.height * InvitationTop - 4, this.width, this.height * (InvitationBottom - InvitationTop) + 4));
+            }
+        }
+
+        /// <summary>
+        /// Color of a spectator's wire frame: grey, flashing white a few times when asked to play
+        /// </summary>
+        public Color SpectatorColor(ulong trackingId, long nowMs)
+        {
+            return Neon.Mix(NeutralColor, Neon.White, this.invitation.FlashOf(trackingId, nowMs));
+        }
+
+        /// <summary>
+        /// The question whether somebody wants to play, on top of everything. When the first one
+        /// has joined, it moves to the area of the free player, because the logos are needed.
+        /// </summary>
+        public void DrawInvitation(DrawingContext dc, long nowMs)
+        {
+            double top = this.height * InvitationTop;
+            if (this.FreePlaces == 2)
+                this.invitation.Draw(dc, new Rect(0, top, this.width, 0), true, nowMs);
+            else if (this.FreePlaces == 1)
+                this.invitation.Draw(dc, new Rect(this.AreaLeft(this.IsFree(0) ? 0 : 1) + 8, top, this.third - 16, 0), false, nowMs);
         }
 
         /// <summary>
@@ -881,15 +973,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             // info text, without a frame
             Rect panel = this.InfoPanel(p);
-            var head = Neon.Text(candidate.Name.ToUpperInvariant(), Neon.Heading, 8, color, panel.Width);
-            head.MaxTextHeight = 30;
-            head.Trimming = TextTrimming.CharacterEllipsis;
+            var head = Neon.Text(candidate.Name.ToUpperInvariant(), Neon.Heading, 8, color, panel.Width, TextAlignment.Left, 30);
             Neon.DrawText(dc, head, panel.TopLeft, color);
 
             string infoText = string.IsNullOrEmpty(candidate.Info) ? "(Infotext folgt)" : candidate.Info;
-            var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width);
-            info.MaxTextHeight = Math.Max(10, panel.Height - head.Height - 6);
-            info.Trimming = TextTrimming.WordEllipsis;
+            var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width, TextAlignment.Left,
+                                 Math.Max(10, panel.Height - head.Height - 6), TextTrimming.WordEllipsis);
             Neon.DrawText(dc, info, new Point(panel.X, panel.Y + head.Height + 5), Neon.White, false);
 
             // selection zone at the outer edge; scan lines fill it while a logo rests on it
