@@ -8,6 +8,9 @@
 //   - further apart than twice the larger arm span:        move together
 //   - too close to the edge of the sensor's field of view: move to the middle / back / forward
 // When everything has been right for HoldSeconds, the court is fixed (average over that time).
+// The most common trouble (seen in the logs): the players stand too close to the screen and the
+// sensor, so an outstretched arm sticks out of its field of view at the side, which is narrower
+// near the sensor. If that goes on for a while, they are asked to step back from the screen.
 //
 // All measuring is done in camera space (meters). The players stand sideways to the
 // sensor, so one arm may point towards the sensor and the other one away from it, hidden
@@ -164,6 +167,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private const double MessageDelay = 0.3;         // a new instruction has to be due this long, against flicker
 
+        // --- hint to step back from the screen, when somebody keeps sticking out at the side ---
+        private const double StepBackAfter = 4;          // seconds without success
+        private const double StepBackAtSide = 1.5;       // ... in which somebody was at the left or right edge this long
+        private const double StepBackRoom = 0.5;         // meters: only if they can still step back that far
+        private const string StepBackHint = "Versucht mal, ein bisschen weiter von der Anzeige wegzutreten – dann habt ihr mehr Platz, "
+                                          + "ohne dass eure Arme aus dem Sichtfeld des Sensors ragen!";
+
         private enum Edge { None, Left, Right, Near, Far }
 
         private readonly double width;
@@ -183,6 +193,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private double heldSeconds;
         private double doneSeconds;
+
+        private bool atSideEdge;            // in this frame, somebody is at the left or right edge and could step back
+        private double tryingSeconds;       // without success
+        private double atSideEdgeSeconds;
+        private bool showStepBack;
 
         // sums over the samples taken while everything was right
         private int samples;
@@ -228,6 +243,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.ids[0] = this.ids[1] = 0;
             this.message = this.notes[0] = this.notes[1] = this.pendingKey = "";
             this.pendingSeconds = this.doneSeconds = this.distance = 0;
+            this.tryingSeconds = this.atSideEdgeSeconds = 0;
+            this.showStepBack = false;
             this.ClearSamples();
         }
 
@@ -251,6 +268,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (main != null)
             {
+                this.tryingSeconds += dt;
+                if (this.atSideEdge)
+                    this.atSideEdgeSeconds += dt;
+                this.showStepBack |= this.tryingSeconds >= StepBackAfter && this.atSideEdgeSeconds >= StepBackAtSide;
+
                 // a short drop-out only costs some time
                 this.heldSeconds -= 2 * dt;
                 if (this.heldSeconds <= 0)
@@ -311,6 +333,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <returns>the most important instruction, null if everything is right</returns>
         private string Check(PlayerPose[] players, Vector3D up, string[] note)
         {
+            this.atSideEdge = false;
             string missing = null;
             for (int p = 0; p < 2; p++)
             {
@@ -348,7 +371,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             bool atSide = false;
             for (int p = 0; p < 2; p++)
-                atSide |= edges[p] == Edge.Left || edges[p] == Edge.Right;
+            {
+                bool side = edges[p] == Edge.Left || edges[p] == Edge.Right;
+                atSide |= side;
+                this.atSideEdge |= side && players[p][JointType.SpineMid].Z < MaxDepth - StepBackRoom;
+            }
 
             for (int p = 0; p < 2; p++)
             {
@@ -577,6 +604,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var bar = new Rect(this.width / 2 - 70, bottom + 6, 140, 8);
                 dc.DrawRectangle(Neon.Brush(Neon.Green), null, new Rect(bar.X, bar.Y, bar.Width * Math.Min(1, this.heldSeconds / HoldSeconds), bar.Height));
                 Neon.Rectangle(dc, bar, Neon.Green, 1);
+            }
+
+            if (this.showStepBack)
+            {
+                var hint = Neon.Text(StepBackHint, Neon.Heading, 11, Neon.Green, this.width - 60, TextAlignment.Center);
+                double y = bottom + 22;
+                dc.DrawRectangle(Neon.Brush(Colors.Black, 170), null, new Rect(26, y - 3, this.width - 52, hint.Height + 6));
+                Neon.DrawText(dc, hint, new Point(30, y), Neon.Green);
             }
 
             this.DrawNotes(dc, players);

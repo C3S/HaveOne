@@ -113,6 +113,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public bool RightArmUp;
         public bool ArmsOut;              // both arms stretched out sideways
         public bool IsSimulated;          // test aid, see SimulatedPlayer
+        public Point? Head;               // on the screen, null if the sensor does not see it
     }
 
     /// <summary>

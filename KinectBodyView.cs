@@ -36,11 +36,6 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double JointThickness = 3;
 
         /// <summary>
-        /// Thickness of clip edge rectangles
-        /// </summary>
-        private const double ClipBoundsThickness = 10;
-
-        /// <summary>
         /// Constant for clamping Z values of camera space points from being negative
         /// </summary>
         private const float InferredZPositionClamp = 0.1f;
@@ -347,7 +342,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     Color = this.bodyColors[i],
                     LeftArmUp = IsArmUp(body, jointPoints, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.HandLeft),
                     RightArmUp = IsArmUp(body, jointPoints, JointType.ShoulderRight, JointType.ElbowRight, JointType.HandRight),
-                    ArmsOut = AreArmsOut(body, jointPoints)
+                    ArmsOut = AreArmsOut(body, jointPoints),
+                    Head = body.Joints[JointType.Head].TrackingState == TrackingState.NotTracked ? (Point?)null : jointPoints[JointType.Head]
                 });
             }
 
@@ -381,7 +377,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     Color = SimulatedPlayer.BodyColor,
                     IsSimulated = true,
                     LeftArmUp = armUp && simulation.HandJoint == JointType.HandLeft,
-                    RightArmUp = armUp && simulation.HandJoint == JointType.HandRight
+                    RightArmUp = armUp && simulation.HandJoint == JointType.HandRight,
+                    Head = simJoints[i][JointType.Head]
                 });
             }
 
@@ -442,6 +439,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 if (this.pong.IsRunning)
                 {
+                    for (int p = 0; p < 2; p++)
+                        this.pong.SetAtSideEdge(p, AtSideEdge(tracked, players[p].TrackingId));
                     this.pong.Update(dt, players);
                     if (this.pong.IsFinished)
                         this.phase.Restart(now, people);
@@ -514,7 +513,6 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         continue;
                     Color color = this.phase.PlayerColor(player);
                     Dictionary<JointType, Point> points = this.OnScreen(JointsOnCourt(players, player) ?? t.Item1.Joints, t.Item2);
-                    this.DrawClippedEdges(t.Item1, dc);
                     this.DrawBody(Tracked(t.Item1), points, dc, color);
                     this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, points[JointType.HandLeft], color, dc);
                     this.DrawHand(t.Item1.TrackingId, t.Item1.HandRightState, false, points[JointType.HandRight], color, dc);
@@ -642,6 +640,21 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private bool MayGrab(ulong trackingId)
         {
             return this.phase.PlayerOf(trackingId) >= 0 || this.phase.MayBrowse(trackingId);
+        }
+
+        /// <summary>
+        /// Whether a body is cut off at the left or right edge of the sensor's picture; then it loses
+        /// a hand easily. False for simulated players.
+        /// </summary>
+        private static bool AtSideEdge(List<Tuple<Body, Dictionary<JointType, Point>>> tracked, ulong trackingId)
+        {
+            foreach (var t in tracked)
+            {
+                if (t.Item1.TrackingId == trackingId)
+                    return (t.Item1.ClippedEdges & (FrameEdges.Left | FrameEdges.Right)) != 0;
+            }
+
+            return false;
         }
 
         private bool IsSimulated(PlayerPose player)
@@ -1196,46 +1209,5 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
         }
 
-        /// <summary>
-        /// Draws indicators to show which edges are clipping body data
-        /// </summary>
-        /// <param name="body">body to draw clipping information for</param>
-        /// <param name="drawingContext">drawing context to draw to</param>
-        private void DrawClippedEdges(Body body, DrawingContext drawingContext)
-        {
-            FrameEdges clippedEdges = body.ClippedEdges;
-
-            if (clippedEdges.HasFlag(FrameEdges.Bottom))
-            {
-                drawingContext.DrawRectangle(
-                    Brushes.Red,
-                    null,
-                    new Rect(0, this.displayHeight - ClipBoundsThickness, this.displayWidth, ClipBoundsThickness));
-            }
-
-            if (clippedEdges.HasFlag(FrameEdges.Top))
-            {
-                drawingContext.DrawRectangle(
-                    Brushes.Red,
-                    null,
-                    new Rect(0, 0, this.displayWidth, ClipBoundsThickness));
-            }
-
-            if (clippedEdges.HasFlag(FrameEdges.Left))
-            {
-                drawingContext.DrawRectangle(
-                    Brushes.Red,
-                    null,
-                    new Rect(0, 0, ClipBoundsThickness, this.displayHeight));
-            }
-
-            if (clippedEdges.HasFlag(FrameEdges.Right))
-            {
-                drawingContext.DrawRectangle(
-                    Brushes.Red,
-                    null,
-                    new Rect(this.displayWidth - ClipBoundsThickness, 0, ClipBoundsThickness, this.displayHeight));
-            }
-        }
     }
 }

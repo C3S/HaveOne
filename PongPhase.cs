@@ -53,6 +53,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double FastHand = 0.05;           // from this way per frame on, meters, the paddle follows at once
         private const double HandKeepSeconds = 0.4;     // a paddle stays this long when its hand is hidden
 
+        // --- player at the left or right edge of the sensor's picture ---
+        private const double EdgeSeconds = 0.3;         // has to be there this long before the hint comes, against flicker
+        private const double EdgeHintSeconds = 1.5;     // the hint stays this long afterwards
+
         private enum State { Off, Countdown, Serve, Play, Point, Over, Ranking }
 
         private sealed class Paddle
@@ -76,6 +80,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly HabitatAssembly[] teams = new HabitatAssembly[2];
         private readonly int[] score = new int[2];
         private readonly bool[] visible = new bool[2];
+        private readonly bool[] atSideEdge = new bool[2];
+        private readonly double[] atSideEdgeSeconds = new double[2];
+        private readonly double[] edgeHintSeconds = new double[2];   // how long the hint is still shown
         private readonly Color[] colors = { Neon.Idle, Neon.Idle };   // kept when a player is not seen any more
         private readonly Badges badges;
         private Tournament tournament;
@@ -223,6 +230,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             get { return this.isDemo && this.state == State.Point && this.stateSeconds >= PointSeconds && this.score[0] + this.score[1] >= DemoRallies; }
         }
 
+        /// <summary>
+        /// Tells the game, once per frame, whether a player is cut off at the left or right edge of the
+        /// sensor's picture: then a hint at their end asks them to move to the middle, as a hand
+        /// there gets lost easily, and with it its paddle
+        /// </summary>
+        public void SetAtSideEdge(int player, bool atEdge)
+        {
+            this.atSideEdge[player] = atEdge;
+        }
+
         public void Stop()
         {
             this.state = State.Off;
@@ -244,6 +261,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     this.colors[p] = players[p].Color;
                 this.UpdatePaddle(this.paddles[p, 0], players[p], JointType.HandLeft, dt);
                 this.UpdatePaddle(this.paddles[p, 1], players[p], JointType.HandRight, dt);
+
+                this.atSideEdgeSeconds[p] = this.atSideEdge[p] && this.visible[p] ? this.atSideEdgeSeconds[p] + dt : 0;
+                this.edgeHintSeconds[p] = this.atSideEdgeSeconds[p] >= EdgeSeconds ? EdgeHintSeconds : Math.Max(0, this.edgeHintSeconds[p] - dt);
             }
 
             // the game waits while a player is lost
@@ -588,6 +608,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.DrawCentered(dc, "PUNKT FÜR SPIELER " + (this.lastScorer + 1), 16, players[this.lastScorer].Color, this.height * 0.42);
             }
 
+            this.DrawEdgeHints(dc);
+
             var leave = Neon.Text("Erster mit " + PointsToWin + " Punkten gewinnt. Beide Arme länger heben: aussteigen",
                                   Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.width, TextAlignment.Center);
             Neon.DrawText(dc, leave, new Point(0, this.height - 24), Neon.White, false);
@@ -746,6 +768,23 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, this.colors[p],
                                      nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right, LogoSize + 4);
                 Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), this.colors[p]);
+            }
+        }
+
+        /// <summary>
+        /// Below the score, on the side of each player who is at the edge of the sensor's picture
+        /// </summary>
+        private void DrawEdgeHints(DrawingContext dc)
+        {
+            int left = this.LeftPlayer();
+            double half = this.width / 2;
+            for (int p = 0; p < 2; p++)
+            {
+                if (this.edgeHintSeconds[p] <= 0 || !this.visible[p])
+                    continue;
+
+                var hint = Neon.Text("SPIELER " + (p + 1) + ":\nGEH EIN STÜCK ZUR MITTE!", Neon.Heading, 10, this.colors[p], half - 24, TextAlignment.Center);
+                Neon.DrawText(dc, hint, new Point(p == left ? 12 : half + 12, 54), this.colors[p]);
             }
         }
 

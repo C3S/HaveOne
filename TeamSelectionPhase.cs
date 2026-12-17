@@ -94,6 +94,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long SpectatorMs = 1000;          // somebody seen for a shorter time may be a mistake of the sensor
         private const double InvitationTop = 0.54;      // position of the question, as parts of the screen height
         private const double InvitationBottom = 0.85;
+        private const double InvitationMargin = 10;     // left and right of the dark background of the question
 
         /// <summary>
         /// Wire frames of spectators
@@ -143,6 +144,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private bool demoNext;
         private bool armRaised;                  // by anybody in this frame, also before it counts as a gesture
         private readonly Dictionary<ulong, double> personX = new Dictionary<ulong, double>();   // where people stand on the screen
+        private readonly Dictionary<ulong, Point> personHead = new Dictionary<ulong, Point>();  // where their heads are on the screen, if seen
 
         public TeamSelectionPhase(List<HabitatAssembly> assemblies, Tournament tournament, double width, double height)
         {
@@ -245,10 +247,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             this.armRaised = false;
             this.personX.Clear();
+            this.personHead.Clear();
             foreach (var person in people)
             {
                 this.armRaised |= person.LeftArmUp || person.RightArmUp;
                 this.personX[person.TrackingId] = person.X;
+                if (person.Head.HasValue)
+                    this.personHead[person.TrackingId] = person.Head.Value;
             }
 
             this.UpdateGestures(nowMs, people);
@@ -1133,16 +1138,18 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.state == State.Ready)
                 this.DrawReadyBanner(dc, nowMs);
 
-            // dark background for the question whether somebody wants to play, behind the wire frames
-            if (this.invitation.IsActive && this.FreePlaces == 2)
+            // dark background for the question whether somebody wants to play, behind the wire frames;
+            // narrower than the screen, so the frames of the player areas stay visible
+            if (this.invitation.IsActive && this.FreePlaces == 2 && !this.invitation.UsesBubbles(this.personHead))
             {
                 dc.DrawRectangle(Neon.Brush(Colors.Black, 225), null,
-                                 new Rect(0, this.height * InvitationTop - 4, this.width, this.height * (InvitationBottom - InvitationTop) + 4));
+                                 new Rect(InvitationMargin, this.height * InvitationTop - 4, this.width - 2 * InvitationMargin,
+                                          this.height * (InvitationBottom - InvitationTop) + 4));
             }
         }
 
         /// <summary>
-        /// Color of a spectator's wire frame: grey, flashing white a few times when asked to play
+        /// Color of a spectator's wire frame: grey, flashing white while asked to play
         /// </summary>
         public Color SpectatorColor(ulong trackingId, long nowMs)
         {
@@ -1150,14 +1157,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// The question whether somebody wants to play, on top of everything. When the first one
-        /// has joined, it moves to the area of the free player, because the logos are needed.
+        /// The question whether somebody wants to play, on top of everything: in a speech bubble at the
+        /// head of whoever is meant (see Invitation.Bubbles), or else in large letters. When the
+        /// first one has joined, the large letters move to the area of the free player, because the logos are needed.
         /// </summary>
         public void DrawInvitation(DrawingContext dc, long nowMs)
         {
             double top = this.height * InvitationTop;
-            if (this.FreePlaces == 2)
-                this.invitation.Draw(dc, new Rect(0, top, this.width, 0), true, nowMs);
+            if (this.invitation.UsesBubbles(this.personHead))
+                this.invitation.DrawBubbles(dc, this.personHead, new Rect(0, 0, this.width, this.height), nowMs);
+            else if (this.FreePlaces == 2)
+                this.invitation.Draw(dc, new Rect(InvitationMargin, top, this.width - 2 * InvitationMargin, 0), true, nowMs);
             else if (this.FreePlaces == 1)
                 this.invitation.Draw(dc, new Rect(this.AreaLeft(this.IsFree(0) ? 0 : 1) + 8, top, this.third - 16, 0), false, nowMs);
         }
@@ -1183,7 +1193,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private void DrawTexts(DrawingContext dc)
         {
             double left = this.third + 4, w = this.third - 8;
-            var head = Neon.Text("Mach mit beim 3D-Pong-Turnier des Bits&Bäume/\u200Babout:freedom-Habitats.",
+            var head = Neon.Text("Mach mit beim 3D-Pong-Turnier des Bits&Bäume/\u200Babout:freedom-Habitats!",
                                  Neon.Heading, 9, Neon.Green, w, TextAlignment.Center);
             Neon.DrawText(dc, head, new Point(left, (this.middleTop - head.Height) / 2), Neon.Green);
 
@@ -1240,6 +1250,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var hint = Neon.Text(prompt, Neon.Heading, 8,
                                      Neon.WithAlpha(this.IsFree(p) ? Neon.White : color, on ? (byte)230 : (byte)110), this.third - 30, TextAlignment.Center);
                 Neon.DrawText(dc, hint, new Point(left + 15, this.height * 0.44), color, on);
+
+                if (!this.IsFree(p))
+                {
+                    var leave = Neon.Text("Wenn du doch nicht spielen möchtest, hebe beide Arme.",
+                                          Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.third - 30, TextAlignment.Center);
+                    Neon.DrawText(dc, leave, new Point(left + 15, this.height * 0.44 + hint.Height + 10), color, false);
+                }
+
                 return;
             }
 

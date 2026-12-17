@@ -1,8 +1,9 @@
 //------------------------------------------------------------------------------
 // After a game with spectators, the players have made room (see TeamSelectionPhase.Restart).
-// Now people are asked in large letters whether they want to play:
-//   1. the spectators, one after the other; whoever is meant lights up white a few times
-//      together with the question. As long as spectators are being asked, only they may join.
+// Now people are asked whether they want to play, in a speech bubble at the head of whoever is
+// meant (if Bubbles is set and the sensor sees the head), or else in large letters:
+//   1. the spectators, one after the other; whoever is meant blinks white together with the
+//      question, as long as it is asked. As long as spectators are being asked, only they may join.
 //   2. when all of them have been asked and a place is still free, the players of the last
 //      game: whether they want to play again for another team.
 // It ends when both places are taken or nobody reacts.
@@ -21,8 +22,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long LastTurnMs = 10000;        // for the last one, before the former players are asked
         private const long FormerPlayersMs = 15000;
         private const long SimulatedWaitMs = 4000;    // simulated players let the question be seen before they join
-        private const int FlashCount = 3;
         private const double FlashSeconds = 0.8;      // each
+
+        /// <summary>
+        /// Test: the question in a speech bubble at the head of whoever is meant, instead of large letters
+        /// </summary>
+        public const bool Bubbles = true;
+
+        private const double BubbleWidth = 150;
+        private const double BubblePadding = 7;
+        private const double BubbleTextSize = 10;
+        private const double HeadRadius = 24;         // largest one drawn for a head
+        private const double BubbleGap = 38;          // between the middle of the head and the bubble, beside it
+        private const double BubbleFollow = 0.25;     // part of the way to the head per frame, against jitter
 
         private static readonly string[] NextQuestions = { "... oder Du vielleicht?", "... oder etwa Du?", "... oder Du da?" };
 
@@ -35,6 +47,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly HashSet<ulong> formerPlayers = new HashSet<ulong>();
         private readonly HashSet<ulong> asked = new HashSet<ulong>();
         private readonly List<ulong> addressed = new List<ulong>();   // who is meant by the question
+        private readonly Dictionary<ulong, Point> bubbles = new Dictionary<ulong, Point>();   // upper left corners, following the heads
+        private readonly Dictionary<ulong, bool> bubbleRight = new Dictionary<ulong, bool>(); // whether the bubble is to the right of the head
         private Stage stage = Stage.Off;
         private string question = "";
         private int nextQuestion;
@@ -52,6 +66,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.formerPlayers.UnionWith(players);
             this.asked.Clear();
             this.addressed.Clear();
+            this.bubbles.Clear();
+            this.bubbleRight.Clear();
             this.nextQuestion = this.random.Next(NextQuestions.Length);
             this.stage = Stage.Spectators;
         }
@@ -158,7 +174,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private double Flash(long nowMs)
         {
             double flashes = (nowMs - this.sinceMs) / 1000.0 / FlashSeconds;
-            return flashes >= FlashCount ? 0 : Math.Pow(Math.Sin(flashes * Math.PI), 2);
+            return Math.Pow(Math.Sin(flashes * Math.PI), 2);
         }
 
         /// <summary>
@@ -182,6 +198,97 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.DrawQuestion(dc, area, size, Neon.White);
                 dc.Pop();
             }
+        }
+
+        /// <summary>
+        /// Whether the question is shown in speech bubbles: if the head of at least one of those who are meant can be seen
+        /// </summary>
+        /// <param name="heads">positions of the heads on the screen</param>
+        public bool UsesBubbles(IDictionary<ulong, Point> heads)
+        {
+            return Bubbles && this.IsActive && this.question.Length > 0 && this.addressed.Exists(heads.ContainsKey);
+        }
+
+        /// <summary>
+        /// Draws the question in a speech bubble beside the head of each one who is meant, towards
+        /// the middle of the screen if there is room, without covering the head; it follows the head
+        /// </summary>
+        /// <param name="heads">positions of the heads on the screen</param>
+        /// <param name="screen">the bubbles stay inside</param>
+        public void DrawBubbles(DrawingContext dc, IDictionary<ulong, Point> heads, Rect screen, long nowMs)
+        {
+            // everybody is asked on their own, also the two former players
+            string text = this.question == AgainBoth ? AgainOne : this.question;
+            double flash = this.Flash(nowMs);
+            var grey = Neon.Text(text, Neon.Heading, BubbleTextSize, Neon.Idle, BubbleWidth - 2 * BubblePadding, TextAlignment.Center);
+            var white = Neon.Text(text, Neon.Heading, BubbleTextSize, Neon.White, BubbleWidth - 2 * BubblePadding, TextAlignment.Center);
+            double h = grey.Height + 2 * BubblePadding;
+
+            foreach (ulong id in this.addressed)
+            {
+                Point head;
+                if (!heads.TryGetValue(id, out head))
+                    continue;
+
+                // beside the head at its height: at first towards the middle of the screen, later on the
+                // same side as long as there is room, so it does not jump over the head
+                bool right;
+                if (!this.bubbleRight.TryGetValue(id, out right))
+                    right = head.X < screen.Left + screen.Width / 2;
+                bool flip = right ? head.X + BubbleGap + BubbleWidth > screen.Right - 6 : head.X - BubbleGap - BubbleWidth < screen.Left + 6;
+                if (flip)
+                    right = !right;
+                this.bubbleRight[id] = right;
+
+                var goal = new Point(right ? head.X + BubbleGap : head.X - BubbleGap - BubbleWidth, head.Y - h / 2);
+                goal = new Point(Math.Max(screen.Left + 6, Math.Min(screen.Right - 6 - BubbleWidth, goal.X)),
+                                 Math.Max(screen.Top + 6, Math.Min(screen.Bottom - 36 - h, goal.Y)));
+                Point at;
+                at = this.bubbles.TryGetValue(id, out at) && !flip ? at + (goal - at) * BubbleFollow : goal;
+
+                // smoothed, but never over the head
+                double clear = HeadRadius + 6;
+                at.X = right ? Math.Max(at.X, head.X + clear) : Math.Min(at.X, head.X - clear - BubbleWidth);
+                this.bubbles[id] = at;
+
+                var box = new Rect(at.X, at.Y, BubbleWidth, h);
+                Geometry shape = Bubble(box, head, right);
+                dc.DrawGeometry(Neon.Brush(Colors.Black, 230), null, shape);
+                Neon.Stroke(dc, shape, Neon.Idle, 1);
+                Neon.DrawText(dc, grey, new Point(box.X + BubblePadding, box.Y + BubblePadding), Neon.Idle);
+                if (flash > 0)
+                {
+                    dc.PushOpacity(flash);
+                    Neon.Stroke(dc, shape, Neon.White, 1);
+                    Neon.DrawText(dc, white, new Point(box.X + BubblePadding, box.Y + BubblePadding), Neon.White);
+                    dc.Pop();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Rounded box with a tail that points at the head
+        /// </summary>
+        /// <param name="right">the box is to the right of the head</param>
+        private static Geometry Bubble(Rect box, Point head, bool right)
+        {
+            const double Corner = 8, TailHalf = 6;
+            double edge = right ? box.Left : box.Right;
+            double y = Math.Max(box.Top + Corner + TailHalf, Math.Min(box.Bottom - Corner - TailHalf, head.Y));
+            Vector toHead = head - new Point(edge, y);
+            Point tip = toHead.Length > HeadRadius + 6 ? head - toHead / toHead.Length * (HeadRadius + 2) : new Point(edge + (right ? -4 : 4), y);
+
+            var tail = new StreamGeometry();
+            using (StreamGeometryContext g = tail.Open())
+            {
+                g.BeginFigure(new Point(edge + (right ? 1 : -1), y - TailHalf), true, true);
+                g.LineTo(tip, true, true);
+                g.LineTo(new Point(edge + (right ? 1 : -1), y + TailHalf), true, true);
+            }
+
+            Geometry shape = new CombinedGeometry(GeometryCombineMode.Union, new RectangleGeometry(box, Corner, Corner), tail);
+            shape.Freeze();
+            return shape;
         }
 
         private void DrawQuestion(DrawingContext dc, Rect area, double size, Color color)
