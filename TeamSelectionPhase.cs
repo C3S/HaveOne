@@ -28,7 +28,9 @@
 // Tournament (see Tournament): the more matches a team has played in this round, the smaller its
 // floating logo. As soon as a player has chosen a team, all teams that have not played against it
 // in this round beg for being chosen by the other player: their logos grow and shiver now and then.
-// While nobody plays, the ranking is shown now and then.
+// While nobody is a player (there are only spectators, or nobody at all), the ranking is shown for
+// RankingMs every RankingEveryMs, as soon as there has been a match in this round. Until then, the
+// ranking of the test matches with simulated players is shown instead, if there is one.
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
@@ -126,6 +128,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly DashStyle zoneDash = new DashStyle(new double[] { 3, 2 }, 0);
         private long readySinceMs;
         private long idleSinceMs;                // since then, nobody has been playing or asked to play
+        private double rankingPart;              // 0 = start screen, 1 = ranking, in between while one fades into the other
 
         public TeamSelectionPhase(List<HabitatAssembly> assemblies, Tournament tournament, double width, double height)
         {
@@ -161,6 +164,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Determines the sizes of the logos and the ranking
         /// </summary>
         public Tournament Tournament { get; set; }
+
+        /// <summary>
+        /// Matches with simulated players; their ranking is shown as long as there is no other one
+        /// </summary>
+        public Tournament TestTournament { get; set; }
 
         public IList<HabitatAssembly> Assemblies
         {
@@ -469,6 +477,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.Unselect(0, nowMs);
             this.Unselect(1, nowMs);
             this.state = State.Selecting;
+            this.rankingPart = 1;   // it has just been shown after the game: fade out from there
 
             bool watched = false;
             foreach (var person in people)
@@ -527,8 +536,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.state = State.Done;
             }
 
+            // a single player is enough to keep the ranking away; spectators do not matter
             if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive)
                 this.idleSinceMs = nowMs;
+
+            bool showRanking = (nowMs - this.idleSinceMs) % RankingEveryMs >= RankingEveryMs - RankingMs;
+            this.rankingPart = Math.Max(0, Math.Min(1, this.rankingPart + (showRanking ? dt : -dt) / RankingTable.FadeSeconds));
 
             foreach (var a in this.assemblies)
             {
@@ -907,17 +920,39 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         public void Draw(DrawingContext dc, long nowMs)
         {
-            if ((nowMs - this.idleSinceMs) % RankingEveryMs >= RankingEveryMs - RankingMs)
+            // nothing can be seen behind the complete ranking
+            if (this.rankingPart < 1 || !this.DrawRanking(dc))
+                this.DrawStartScreen(dc, nowMs);
+
+            if (this.rankingPart > 0 && this.rankingPart < 1)
             {
-                List<Standing> standings = this.Tournament.Standings(this.assemblies);
-                if (standings.Count > 0)
-                {
-                    RankingTable.Draw(dc, this.width, this.height, standings, this.Tournament.CurrentRound, null,
-                                      "Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2");
-                    return;
-                }
+                dc.PushOpacity(RankingTable.Opacity(this.rankingPart));
+                this.DrawRanking(dc);
+                dc.Pop();
+            }
+        }
+
+        /// <returns>false if there has not been any match in this round</returns>
+        private bool DrawRanking(DrawingContext dc)
+        {
+            Tournament shown = this.Tournament;
+            List<Standing> standings = shown.Standings(this.assemblies);
+            if (standings.Count == 0 && this.TestTournament != null)
+            {
+                shown = this.TestTournament;
+                standings = shown.Standings(this.assemblies);
             }
 
+            if (standings.Count == 0)
+                return false;
+
+            RankingTable.Draw(dc, this.width, this.height, standings, shown.CurrentRound, null, shown == this.TestTournament,
+                              "Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2");
+            return true;
+        }
+
+        private void DrawStartScreen(DrawingContext dc, long nowMs)
+        {
             this.DrawGrid(dc);
             this.DrawTexts(dc);
 

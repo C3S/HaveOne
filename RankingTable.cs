@@ -13,26 +13,43 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
     internal static class RankingTable
     {
+        /// <summary>
+        /// Time in which the table appears on top of what was there before, and disappears again
+        /// </summary>
+        public const double FadeSeconds = 0.8;
+
         private const double Top = 46;            // first row
-        private const double Bottom = 34;         // space below the last row
+        private const double Bottom = 38;         // space below the last row
         private const double MaxRowHeight = 24;
         private const double MinRowHeight = 11;   // more teams than fit in at this height are left out
+
+        /// <summary>
+        /// Opacity of the table while it appears or disappears, starting and stopping softly
+        /// </summary>
+        /// <param name="part">0 = not there yet, 1 = there</param>
+        public static double Opacity(double part)
+        {
+            part = Math.Max(0, Math.Min(1, part));
+            return part * part * (3 - 2 * part);
+        }
 
         /// <param name="width">width of the screen (depth space)</param>
         /// <param name="height">height of the screen (depth space)</param>
         /// <param name="standings">the teams to show, the best one first</param>
         /// <param name="round">day of the round</param>
         /// <param name="highlights">colors of teams to point out, by id; may be null</param>
+        /// <param name="isTest">ranking of the matches with simulated players: says so</param>
         /// <param name="footer">line of text at the bottom</param>
         public static void Draw(DrawingContext dc, double width, double height, IList<Standing> standings, DateTime round,
-                                IDictionary<string, Color> highlights, string footer)
+                                IDictionary<string, Color> highlights, bool isTest, string footer)
         {
             dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, width, height));
-            Neon.Rectangle(dc, new Rect(3, 3, width - 6, height - 6), Neon.Green, 1.2);
+            Color frame = isTest ? SimulatedPlayer.BodyColor : Neon.Green;
+            Neon.Rectangle(dc, new Rect(3, 3, width - 6, height - 6), frame, 1.2);
 
-            string title = "RANGLISTE VOM " + round.ToString("d. MMMM", CultureInfo.GetCultureInfo("de-DE")).ToUpperInvariant();
-            var head = Neon.Text(title, Neon.Heading, 14, Neon.Green, width, TextAlignment.Center);
-            Neon.DrawText(dc, head, new Point(0, 11), Neon.Green);
+            string title = (isTest ? "TEST-RANGLISTE VOM " : "RANGLISTE VOM ") + round.ToString("d. MMMM", CultureInfo.GetCultureInfo("de-DE")).ToUpperInvariant();
+            var head = Neon.Text(title, Neon.Heading, 14, frame, width, TextAlignment.Center);
+            Neon.DrawText(dc, head, new Point(0, 11), frame);
 
             double rowHeight = Math.Max(MinRowHeight, Math.Min(MaxRowHeight, (height - Top - Bottom) / Math.Max(1, standings.Count)));
             int rows = Math.Min(standings.Count, (int)((height - Top - Bottom) / rowHeight + 0.001));
@@ -64,6 +81,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 DrawCell(dc, s.Team.ShortName.ToUpperInvariant(), size, color, nameX, textY, pointsX - nameX, TextAlignment.Left);
                 DrawCell(dc, s.Points.ToString(ci), size, color, pointsX, textY, NumberWidth, TextAlignment.Right);
                 DrawCell(dc, s.Matches.ToString(ci), size, Neon.WithAlpha(color, 170), matchesX, textY, NumberWidth, TextAlignment.Right);
+            }
+
+            if (isTest)
+            {
+                var note = Neon.Text("Nur Testspiele mit Bots, sie zählen nicht für das Turnier", Neon.Body, 8, frame, width, TextAlignment.Center);
+                Neon.DrawText(dc, note, new Point(0, height - 36), frame, false);
             }
 
             var foot = Neon.Text(footer, Neon.Body, 8, dim, width, TextAlignment.Center);

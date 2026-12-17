@@ -154,7 +154,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             this.tournament = new Tournament(Path.Combine(Tournament.Folder, "matches.csv"));
             this.testTournament = new Tournament(Path.Combine(Tournament.Folder, "matches-test.csv"));
-            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, this.displayWidth, this.displayHeight);
+            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, this.displayWidth, this.displayHeight) { TestTournament = this.testTournament };
             this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
             this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
             this.Simulations = new[] { new SimulatedPlayer(0, this.displayWidth, this.displayHeight), new SimulatedPlayer(1, this.displayWidth, this.displayHeight) };
@@ -200,7 +200,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         /// <summary>
         /// Results of matches with simulated players: kept apart, so that testing does not
-        /// change the tournament. Also shown instead of it while a simulated player is there.
+        /// change the tournament. Also shown instead of it while a simulated player is there, and its
+        /// ranking as long as there is no other one.
         /// </summary>
         private readonly Tournament testTournament;
 

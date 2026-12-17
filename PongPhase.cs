@@ -176,7 +176,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         /// <param name="tournament">where the result is recorded</param>
         /// <param name="allTeams">for the ranking</param>
-        /// <param name="isTest">with a simulated player: shows which pictures of badges are missing</param>
+        /// <param name="isTest">with a simulated player: shows which pictures of badges are missing, and that the ranking is a test</param>
         public void Start(Court court, HabitatAssembly team1, HabitatAssembly team2, Tournament tournament, IList<HabitatAssembly> allTeams, bool isTest)
         {
             this.tournament = tournament;
@@ -497,9 +497,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (this.state == State.Ranking)
             {
+                // fades in on top of the winner
+                double opacity = RankingTable.Opacity(this.stateSeconds / RankingTable.FadeSeconds);
+                if (opacity < 1)
+                {
+                    this.DrawScore(dc);
+                    this.DrawWinner(dc);
+                }
+
                 var highlights = new Dictionary<string, Color> { { this.teams[0].Id, this.colors[0] }, { this.teams[1].Id, this.colors[1] } };
-                RankingTable.Draw(dc, this.width, this.height, this.standings, this.tournament.CurrentRound, highlights,
+                dc.PushOpacity(opacity);
+                RankingTable.Draw(dc, this.width, this.height, this.standings, this.tournament.CurrentRound, highlights, this.isTest,
                                   "Neue Teamauswahl in " + Countdown(RankingSeconds - this.stateSeconds) + " s");
+                dc.Pop();
                 return;
             }
 
@@ -714,7 +724,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.badges.Draw(dc, new Rect(box.X + 40, y + 162, box.Width - 80, 136), this.showParticipantBadge, this.showWinnerBadge, winner, color);
             }
 
-            var next = Neon.Text("Rangliste in " + Countdown(this.CeremonySeconds - this.stateSeconds) + " s",
+            var next = Neon.Text("Rangliste in " + Countdown(this.state == State.Over ? this.CeremonySeconds - this.stateSeconds : 0) + " s",
                                  Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), box.Width, TextAlignment.Center);
             Neon.DrawText(dc, next, new Point(box.X, box.Bottom - 13), Neon.White, false);
         }

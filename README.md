@@ -53,7 +53,7 @@ Visitors play 3D-Pong for the teams (assemblies) of the habitat. There is no sch
 - A round lasts one day, from 6:00 to 6:00.
 - Each pairing of two teams is worth 10 points per round, shared according to the matches won (rounded half up). A team only reaches the maximum by playing all others.
 - Logos on the start screen shrink with the logarithm of the matches their team has played in this round: 25 % after 10 matches, at most 50 %. When a player has chosen a team, all teams that have not played against it in this round grow by 25 % and shiver now and then.
-- After a match: the winner, the last 5 matches of the pairing and the congress badge for taking part; after the first match of the pairing in this round also the hidden badge for the winner. Then the ranking. The ranking also appears now and then while nobody plays.
+- After a match: the winner, the last 5 matches of the pairing and the congress badge for taking part; after the first match of the pairing in this round also the hidden badge for the winner. Then the ranking. The ranking also appears on the start screen, for 8 seconds every 45 seconds, but only while nobody is a player: there are only spectators (grey wire frames), or nobody at all. It does not appear before the first match of a round, unless there have been matches with simulated players in this round: then their ranking is shown, marked in red as a test.
 
 Everything is kept in `Documents\HaveOne` (or the folder in the environment variable `HAVEONE_DATA`):
 
