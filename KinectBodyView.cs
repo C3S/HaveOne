@@ -157,6 +157,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, this.displayWidth, this.displayHeight) { TestTournament = this.testTournament };
             this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
             this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
+            this.demo = new DemoRally(this.displayWidth, this.displayHeight);
             this.Simulations = new[] { new SimulatedPlayer(0, this.displayWidth, this.displayHeight), new SimulatedPlayer(1, this.displayWidth, this.displayHeight) };
             this.OpenGrabLog();
 
@@ -204,6 +205,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// ranking as long as there is no other one.
         /// </summary>
         private readonly Tournament testTournament;
+
+        /// <summary>
+        /// Rally of two bots on the start screen, now and then
+        /// </summary>
+        private DemoRally demo;
 
         private const long SaveRetryMs = 10000;
         private long lastSaveMs;
@@ -411,7 +417,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.ReleaseTimedOutGrabs(now);
+            this.phase.DemoOver = this.demo.IsOver;
             this.phase.Update(now, dt);
+            if (!this.phase.ShowsDemo)
+                this.demo.Stop();
+            else if (!this.demo.IsRunning)
+                this.demo.Start();
+            else
+                this.demo.Update(dt);
             this.DropUngrabbable();
 
             PlayerPose[] players = null;
@@ -467,6 +480,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     this.calibration.Draw(dc, players);
                 else
                     this.phase.Draw(dc, now);
+
+                if (players == null && this.phase.DemoOpacity > 0)
+                {
+                    dc.PushOpacity(this.phase.DemoOpacity);
+                    this.demo.Draw(dc, this.DrawDemoFigure);
+                    dc.Pop();
+                }
 
                 // spectators first, as dim grey wire frames without hand symbols; players on top in their color
                 foreach (var t in tracked)
@@ -592,6 +612,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 bool left = simulation.HandJoint != JointType.HandLeft;
                 this.DrawHand(simulation.Id, simulation.HandState, left, joints[left ? JointType.HandLeft : JointType.HandRight], color, dc);
             }
+        }
+
+        /// <summary>
+        /// Draws a bot of the rally on the start screen like a simulated player in a game
+        /// </summary>
+        private void DrawDemoFigure(DrawingContext dc, SimulatedPlayer bot, Dictionary<JointType, Point> joints, Color color)
+        {
+            this.DrawBody(jt => true, joints, dc, color);
+            this.DrawHand(bot.Id, bot.HandState, true, joints[JointType.HandLeft], color, dc);
+            this.DrawHand(bot.Id, bot.HandState, false, joints[JointType.HandRight], color, dc);
         }
 
         private bool IsSimulated(PlayerPose player)

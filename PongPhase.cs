@@ -80,6 +80,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Tournament tournament;
         private IList<HabitatAssembly> allTeams;
         private bool isTest;
+        private bool isDemo;        // one rally of two bots on the start screen, see DemoRally
 
         // after the match
         private List<MatchResult> lastMatches = new List<MatchResult>();
@@ -179,6 +180,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="isTest">with a simulated player: shows which pictures of badges are missing, and that the ranking is a test</param>
         public void Start(Court court, HabitatAssembly team1, HabitatAssembly team2, Tournament tournament, IList<HabitatAssembly> allTeams, bool isTest)
         {
+            this.isDemo = false;
             this.tournament = tournament;
             this.allTeams = allTeams;
             this.isTest = isTest;
@@ -192,6 +194,32 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.server = this.random.Next(2);
             this.PlaceBall();
             this.Enter(State.Countdown);
+        }
+
+        /// <summary>
+        /// Starts a single rally for the demonstration on the start screen: no teams, no score, nothing is recorded
+        /// </summary>
+        public void StartDemo(Court court)
+        {
+            this.isDemo = true;
+            this.tournament = null;
+            this.court = court;
+            this.teams[0] = this.teams[1] = null;
+            this.score[0] = this.score[1] = 0;
+            for (int p = 0; p < 2; p++)
+                for (int hand = 0; hand < 2; hand++)
+                    this.paddles[p, hand] = new Paddle();
+            this.server = this.random.Next(2);
+            this.PlaceBall();
+            this.Enter(State.Serve);
+        }
+
+        /// <summary>
+        /// True when the rally of the demonstration is over and the missed ball has been seen for a moment
+        /// </summary>
+        public bool IsDemoOver
+        {
+            get { return this.isDemo && this.state == State.Point && this.stateSeconds >= PointSeconds; }
         }
 
         public void Stop()
@@ -239,7 +267,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     break;
 
                 case State.Point:
-                    if (this.stateSeconds >= PointSeconds)
+                    if (this.stateSeconds >= PointSeconds && !this.isDemo)
                     {
                         this.PlaceBall();
                         this.Enter(State.Serve);
@@ -420,6 +448,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private void Score(int player)
         {
+            if (this.isDemo)
+            {
+                this.lastScorer = player;
+                this.velocity = new Vector3D();
+                this.Enter(State.Point);
+                return;
+            }
+
             this.score[player]++;
             this.lastScorer = player;
             this.server = 1 - this.server;
@@ -495,6 +531,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.state == State.Off)
                 return;
 
+            if (this.isDemo)
+            {
+                this.DrawDemoTexts(dc);
+                return;
+            }
+
             if (this.state == State.Ranking)
             {
                 // fades in on top of the winner
@@ -545,6 +587,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var leave = Neon.Text("Erster mit " + PointsToWin + " Punkten gewinnt. Beide Arme länger heben: aussteigen",
                                   Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.width, TextAlignment.Center);
             Neon.DrawText(dc, leave, new Point(0, this.height - 24), Neon.White, false);
+        }
+
+        private void DrawDemoTexts(DrawingContext dc)
+        {
+            this.DrawCentered(dc, "SO GEHT 3D-PONG", 16, Neon.Green, 6);
+            this.DrawCentered(dc, "Trefft den Ball mit den Händen!", 9, Neon.White, 28);
+            if (this.state == State.Point)
+                this.DrawCentered(dc, "DANEBEN!", 22, Neon.White, this.height * 0.24);
+            this.DrawCentered(dc, "HEB EINEN ARM, UM ZU SPIELEN!", 16, Neon.Green, this.height * 0.46);
+
+            var join = Neon.Text("Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2",
+                                 Neon.Body, 8, Neon.WithAlpha(Neon.White, 200), this.width, TextAlignment.Center);
+            Neon.DrawText(dc, join, new Point(0, this.height - 24), Neon.White, false);
         }
 
         private void DrawBox(DrawingContext dc, PlayerPose[] players)

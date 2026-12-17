@@ -101,6 +101,7 @@
     </Compile>
     <Compile Include="Badges.cs" />
     <Compile Include="CalibrationPhase.cs" />
+    <Compile Include="DemoRally.cs" />
     <Compile Include="GestureDetector.cs" />
     <Compile Include="GestureResultView.cs" />
     <Compile Include="HabitatAssembly.cs" />

@@ -28,9 +28,11 @@
 // Tournament (see Tournament): the more matches a team has played in this round, the smaller its
 // floating logo. As soon as a player has chosen a team, all teams that have not played against it
 // in this round beg for being chosen by the other player: their logos grow and shiver now and then.
-// While nobody is a player (there are only spectators, or nobody at all), the ranking is shown for
-// RankingMs every RankingEveryMs, as soon as there has been a match in this round. Until then, the
-// ranking of the test matches with simulated players is shown instead, if there is one.
+// While nobody is a player (there are only spectators, or nobody at all), something is faded in
+// after PauseMs, by turns: the ranking for RankingMs, as soon as there has been a match in this
+// round (until then the ranking of the test matches with simulated players, if there is one), and
+// a single rally of two bots (see DemoRally). Without a ranking, there is only the rally. As soon as
+// somebody raises an arm during the rally, the start screen is back at once, without fading.
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
@@ -57,9 +59,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long BegShiverMs = 700;
         private const double BegAngle = 7;        // largest rotation, degrees
 
-        // --- ranking on the start screen ---
-        private const long RankingEveryMs = 45000;
+        // --- ranking and rally of two bots on the start screen, by turns ---
+        private const long PauseMs = 37000;       // between them
         private const long RankingMs = 8000;
+        private const long DemoMaxMs = 40000;     // for a rally that does not end
 
         // --- motion of the floating logos ---
         private const double DriftMinSpeed = 6;   // units per second
@@ -96,6 +99,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private enum State { Selecting, Ready, Done }
 
+        private enum Show { None, Ranking, Demo }
+
         [Flags]
         private enum Arms { None = 0, Left = 1, Right = 2, Both = 3, Out = 4 }
 
@@ -127,8 +132,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private State state = State.Selecting;
         private readonly DashStyle zoneDash = new DashStyle(new double[] { 3, 2 }, 0);
         private long readySinceMs;
-        private long idleSinceMs;                // since then, nobody has been playing or asked to play
-        private double rankingPart;              // 0 = start screen, 1 = ranking, in between while one fades into the other
+        private long quietSinceMs;               // since then, nobody has been playing or asked to play, and nothing has been shown
+        private Show show = Show.None;           // what is shown, or fading in or out
+        private bool showWanted;                 // false while it fades out
+        private long showSinceMs;
+        private double showPart;                 // 0 = start screen, 1 = what is shown, in between while one fades into the other
+        private bool demoNext;
+        private bool armRaised;                  // by anybody in this frame, also before it counts as a gesture
 
         public TeamSelectionPhase(List<HabitatAssembly> assemblies, Tournament tournament, double width, double height)
         {
@@ -217,6 +227,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public void UpdatePlayers(long nowMs, IList<TrackedPerson> people)
         {
+            this.armRaised = false;
+            foreach (var person in people)
+                this.armRaised |= person.LeftArmUp || person.RightArmUp;
+
             this.UpdateGestures(nowMs, people);
 
             for (int p = 0; p < 2; p++)
@@ -477,7 +491,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.Unselect(0, nowMs);
             this.Unselect(1, nowMs);
             this.state = State.Selecting;
-            this.rankingPart = 1;   // it has just been shown after the game: fade out from there
+
+            // the ranking has just been shown after the game: fade out from there; the rally comes next
+            this.show = Show.Ranking;
+            this.showPart = 1;
+            this.showWanted = false;
+            this.quietSinceMs = nowMs;
+            this.demoNext = true;
 
             bool watched = false;
             foreach (var person in people)
@@ -536,12 +556,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.state = State.Done;
             }
 
-            // a single player is enough to keep the ranking away; spectators do not matter
-            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive)
-                this.idleSinceMs = nowMs;
-
-            bool showRanking = (nowMs - this.idleSinceMs) % RankingEveryMs >= RankingEveryMs - RankingMs;
-            this.rankingPart = Math.Max(0, Math.Min(1, this.rankingPart + (showRanking ? dt : -dt) / RankingTable.FadeSeconds));
+            this.UpdateShow(nowMs, dt);
 
             foreach (var a in this.assemblies)
             {
@@ -600,6 +615,46 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // ---------------------------------------------------------------------
         // logic
         // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Starts and ends the ranking and the rally of the bots, and fades them in and out
+        /// </summary>
+        private void UpdateShow(long nowMs, double dt)
+        {
+            // whoever wants to play right now does not have to wait for the rally
+            if (this.show == Show.Demo && this.armRaised)
+            {
+                this.show = Show.None;
+                this.showPart = 0;
+                this.showWanted = false;
+                this.quietSinceMs = nowMs;
+            }
+
+            // a single player is enough to keep them away; spectators do not matter
+            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive)
+            {
+                this.showWanted = false;
+                this.quietSinceMs = nowMs;
+            }
+            else if (!this.showWanted && this.showPart == 0 && nowMs - this.quietSinceMs >= PauseMs)
+            {
+                Tournament unused;
+                this.show = this.demoNext || this.RankingToShow(out unused) == null ? Show.Demo : Show.Ranking;
+                this.demoNext = this.show == Show.Ranking;
+                this.showWanted = true;
+                this.showSinceMs = nowMs;
+            }
+            else if (this.showWanted && (this.show == Show.Ranking ? nowMs - this.showSinceMs >= RankingMs
+                                                                   : this.DemoOver || nowMs - this.showSinceMs >= DemoMaxMs))
+            {
+                this.showWanted = false;
+                this.quietSinceMs = nowMs;
+            }
+
+            this.showPart = Math.Max(0, Math.Min(1, this.showPart + (this.showWanted ? dt : -dt) / RankingTable.FadeSeconds));
+            if (this.showPart == 0 && !this.showWanted)
+                this.show = Show.None;
+        }
 
         /// <summary>
         /// Size of a logo floating in the middle: smaller for teams that have played often, larger
@@ -920,22 +975,46 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         public void Draw(DrawingContext dc, long nowMs)
         {
-            // nothing can be seen behind the complete ranking
-            if (this.rankingPart < 1 || !this.DrawRanking(dc))
-                this.DrawStartScreen(dc, nowMs);
+            // nothing can be seen behind the complete ranking or rally (the rally is drawn by KinectBodyView, see DemoOpacity)
+            if (this.showPart >= 1 && (this.show == Show.Demo || this.show == Show.Ranking && this.DrawRanking(dc)))
+                return;
 
-            if (this.rankingPart > 0 && this.rankingPart < 1)
+            this.DrawStartScreen(dc, nowMs);
+            if (this.show == Show.Ranking && this.showPart > 0)
             {
-                dc.PushOpacity(RankingTable.Opacity(this.rankingPart));
+                dc.PushOpacity(RankingTable.Opacity(this.showPart));
                 this.DrawRanking(dc);
                 dc.Pop();
             }
         }
 
-        /// <returns>false if there has not been any match in this round</returns>
-        private bool DrawRanking(DrawingContext dc)
+        /// <summary>
+        /// The rally of the bots is to be shown, or fading in or out
+        /// </summary>
+        public bool ShowsDemo
         {
-            Tournament shown = this.Tournament;
+            get { return this.show == Show.Demo; }
+        }
+
+        /// <summary>
+        /// Opacity of the rally of the bots, over everything else of the phase
+        /// </summary>
+        public double DemoOpacity
+        {
+            get { return this.show == Show.Demo ? RankingTable.Opacity(this.showPart) : 0; }
+        }
+
+        /// <summary>
+        /// Set when the rally of the bots is over
+        /// </summary>
+        public bool DemoOver { get; set; }
+
+        /// <summary>
+        /// The ranking of this round, or else that of the test matches; null if there has not been any match
+        /// </summary>
+        private List<Standing> RankingToShow(out Tournament shown)
+        {
+            shown = this.Tournament;
             List<Standing> standings = shown.Standings(this.assemblies);
             if (standings.Count == 0 && this.TestTournament != null)
             {
@@ -943,7 +1022,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 standings = shown.Standings(this.assemblies);
             }
 
-            if (standings.Count == 0)
+            return standings.Count > 0 ? standings : null;
+        }
+
+        /// <returns>false if there has not been any match in this round</returns>
+        private bool DrawRanking(DrawingContext dc)
+        {
+            Tournament shown;
+            List<Standing> standings = this.RankingToShow(out shown);
+            if (standings == null)
                 return false;
 
             RankingTable.Draw(dc, this.width, this.height, standings, shown.CurrentRound, null, shown == this.TestTournament,
