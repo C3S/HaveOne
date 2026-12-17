@@ -69,6 +69,21 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public Vector3D[] Shift;
 
         /// <summary>
+        /// The players are drawn this far behind their ends (meters): they hold their hands about
+        /// this far in front of the body, and the paddles are at the ends of the court
+        /// </summary>
+        private const double BehindEnd = 0.3;
+
+        /// <summary>
+        /// Way from where a player stood during the calibration to where they are drawn. Only along
+        /// the court in addition to Shift, so it does not matter for the paddles.
+        /// </summary>
+        public Vector3D DrawnShift(int player)
+        {
+            return this.Shift[player] + this.Axis * (player == 0 ? -BehindEnd : BehindEnd);
+        }
+
+        /// <summary>
         /// Point of the court; along: -1 = end of player 1, 1 = end of player 2,
         /// across: -1 to 1 from wall to wall, height: 0 = bottom, 1 = top
         /// </summary>

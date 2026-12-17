@@ -4,7 +4,8 @@
 // The players are to be put into the picture as they stand, not mirrored: the arm nearer to
 // the screen is further back in the room on the screen (see Court.FromBehind). But
 //   - they hardly ever stand at the same distance from the sensor, so each one is moved from
-//     where they stood during the calibration to the middle of their end of the court;
+//     where they stood during the calibration to the middle of their end of the court, and a bit
+//     further out, so that the hands, not the elbows, are where the paddles are;
 //   - they look at the screen, so they only turn halfway to the opponent, and the sensor sees
 //     even less of the turn. Then the arms are side by side instead of one behind the other,
 //     and an arm seems to belong to the wrong paddle. So the skeleton is turned around its spine
@@ -56,7 +57,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             var turn = new RotateTransform3D(new AxisAngleRotation3D(court.Up, this.Angle * part), pose[JointType.SpineMid]);
             Matrix3D matrix = turn.Value;
-            matrix.Translate(court.Shift[player] * part);
+            matrix.Translate(court.DrawnShift(player) * part);
             var result = new Dictionary<JointType, Joint>();
             foreach (var entry in pose.Joints)
             {
