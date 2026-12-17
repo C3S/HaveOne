@@ -46,6 +46,25 @@ DmxTest\bin\Debug\net48\DmxTest.exe -list
 DmxTest\bin\Debug\net48\DmxTest.exe -port COM7
 ```
 
+## Tournament
+
+Visitors play 3D-Pong for the teams (assemblies) of the habitat. There is no schedule: anybody can play for any team at any time.
+
+- A round lasts one day, from 6:00 to 6:00.
+- Each pairing of two teams is worth 10 points per round, shared according to the matches won (rounded half up). A team only reaches the maximum by playing all others.
+- Logos on the start screen shrink with the logarithm of the matches their team has played in this round: 25 % after 10 matches, at most 50 %. When a player has chosen a team, all teams that have not played against it in this round grow by 25 % and shiver now and then.
+- After a match: the winner, the last 5 matches of the pairing and, after its first match in this round, the two congress badges; then the ranking. The ranking also appears now and then while nobody plays.
+
+Everything is kept in `Documents\HaveOne` (or the folder in the environment variable `HAVEONE_DATA`):
+
+| File | Content |
+|---|---|
+| `matches.csv` | one line per finished match, written to the disk as soon as it is decided. May be corrected by hand while the app is not running. |
+| `matches-test.csv` | matches with simulated players (F1/F2), which do not count |
+| `badges\teilgenommen.png`, `badges\gewinner.png` | pictures of the QR codes; not in the repository, because whoever has the codes can collect the badges. Read when the app starts. |
+
+The rules are constants in `Tournament.cs`, the display times in `PongPhase.cs` and `TeamSelectionPhase.cs`.
+
 ## Architecture
 
 ```

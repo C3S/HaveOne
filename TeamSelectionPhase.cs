@@ -25,6 +25,11 @@
 // After a game, the players stay players, unless somebody is watching: then both slots are
 // freed, and first the spectators, then the former players are asked to play (see Invitation).
 //
+// Tournament (see Tournament): the more matches a team has played in this round, the smaller its
+// floating logo. As soon as a player has chosen a team, all teams that have not played against it
+// in this round beg for being chosen by the other player: their logos grow and shiver now and then.
+// While nobody plays, the ranking is shown now and then.
+//
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
 //------------------------------------------------------------------------------
@@ -40,9 +45,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     internal sealed class TeamSelectionPhase
     {
         // --- sizes in depth space units ---
-        private const double FloatSize = 26;      // logo floating in the middle
+        private const double FloatSize = 26;      // logo floating in the middle, of a team without a match in this round
         private const double AreaSize = 56;       // logo held or lying in a player area
         private const double SelectedSize = 80;   // chosen team logo
+
+        // --- logos of teams that have not played against the chosen one yet ---
+        private const double BegScale = 1.25;
+        private const long BegEveryMs = 2200;     // each logo shivers once in this time
+        private const long BegShiverMs = 700;
+        private const double BegAngle = 7;        // largest rotation, degrees
+
+        // --- ranking on the start screen ---
+        private const long RankingEveryMs = 45000;
+        private const long RankingMs = 8000;
 
         // --- motion of the floating logos ---
         private const double DriftMinSpeed = 6;   // units per second
@@ -110,10 +125,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private State state = State.Selecting;
         private readonly DashStyle zoneDash = new DashStyle(new double[] { 3, 2 }, 0);
         private long readySinceMs;
+        private long idleSinceMs;                // since then, nobody has been playing or asked to play
 
-        public TeamSelectionPhase(List<HabitatAssembly> assemblies, double width, double height)
+        public TeamSelectionPhase(List<HabitatAssembly> assemblies, Tournament tournament, double width, double height)
         {
             this.assemblies = assemblies;
+            this.Tournament = tournament;
             this.width = width;
             this.height = height;
             this.third = width / 3;
@@ -128,7 +145,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (int i = 0; i < assemblies.Count; i++)
             {
                 HabitatAssembly a = assemblies[i];
-                a.Size = a.TargetSize = FloatSize;
+                a.Size = a.TargetSize = this.FloatSizeOf(a);
                 a.Center = new Point(this.third + (i % columns + 0.5) * cellW + (this.random.NextDouble() - 0.5) * 4,
                                      this.middleTop + (i / columns + 0.5) * cellH + (this.random.NextDouble() - 0.5) * 4);
                 a.Velocity = this.RandomDrift();
@@ -139,6 +156,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Raised when both players have chosen a team; arguments: team of player 1, team of player 2
         /// </summary>
         public event Action<HabitatAssembly, HabitatAssembly> MatchReady;
+
+        /// <summary>
+        /// Determines the sizes of the logos and the ranking
+        /// </summary>
+        public Tournament Tournament { get; set; }
 
         public IList<HabitatAssembly> Assemblies
         {
@@ -214,9 +236,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 if (player != null)
                     this.Bind(p, player, nowMs);
-                else if (nowMs - this.lastSeenMs[p] > PlayerAbsentResetMs)
+                else if (nowMs - this.lastSeenMs[p] > PlayerAbsentResetMs && !this.CeremonyRunning)
                     this.Leave(p, nowMs);
             }
+
+            if (this.CeremonyRunning)
+                return;
 
             foreach (var person in people)
             {
@@ -430,6 +455,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public bool GameRunning { get; set; }
 
         /// <summary>
+        /// Set while the winner and the ranking are shown: nobody can leave or join then. Winners raise
+        /// both arms for joy, and whoever gets their phone to scan a badge may be out of sight for a while.
+        /// </summary>
+        public bool CeremonyRunning { get; set; }
+
+        /// <summary>
         /// Back to the team selection after a game. The players stay players if nobody else is
         /// there; otherwise they make room, and people are asked to play, spectators first.
         /// </summary>
@@ -496,6 +527,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.state = State.Done;
             }
 
+            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive)
+                this.idleSinceMs = nowMs;
+
             foreach (var a in this.assemblies)
             {
                 if (a.GrabbedBy != null)
@@ -522,7 +556,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 }
                 else if (a.GrabbedBy != null)
                 {
-                    a.TargetSize = this.IsInOwnArea(a) ? AreaSize : FloatSize;
+                    a.TargetSize = this.IsInOwnArea(a) ? AreaSize : this.FloatSizeOf(a);
                     this.UpdateDwell(a, dt, nowMs);
                 }
                 else
@@ -531,12 +565,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     if (p < 0)
                     {
                         a.Holder = -1;
-                        a.TargetSize = FloatSize;
+                        a.TargetSize = this.FloatSizeOf(a);
                         this.Drift(a, dt);
                     }
                     else
                     {
-                        a.TargetSize = this.IsInOwnArea(a) ? AreaSize : FloatSize;
+                        a.TargetSize = this.IsInOwnArea(a) ? AreaSize : this.FloatSizeOf(a);
                         if (this.MayRest(a) && nowMs - a.ReleasedMs <= ReturnDelayMs)
                             a.Center += (this.RestSlot(p) - a.Center) * Math.Min(1, dt * SnapRate);
                         else
@@ -553,6 +587,32 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // ---------------------------------------------------------------------
         // logic
         // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Size of a logo floating in the middle: smaller for teams that have played often, larger
+        /// for those that beg for being chosen
+        /// </summary>
+        private double FloatSizeOf(HabitatAssembly a)
+        {
+            return FloatSize * this.Tournament.LogoScale(a.Id) * (this.IsBegging(a) ? BegScale : 1);
+        }
+
+        /// <summary>
+        /// Whether a player has chosen a team this one has not played against in this round
+        /// </summary>
+        private bool IsBegging(HabitatAssembly a)
+        {
+            if (this.state != State.Selecting || a.IsSelected)
+                return false;
+
+            foreach (HabitatAssembly team in this.selection)
+            {
+                if (team != null && this.Tournament.MatchesBetween(team.Id, a.Id) == 0)
+                    return true;
+            }
+
+            return false;
+        }
 
         private void UpdateDwell(HabitatAssembly a, double dt, long nowMs)
         {
@@ -847,6 +907,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         public void Draw(DrawingContext dc, long nowMs)
         {
+            if ((nowMs - this.idleSinceMs) % RankingEveryMs >= RankingEveryMs - RankingMs)
+            {
+                List<Standing> standings = this.Tournament.Standings(this.assemblies);
+                if (standings.Count > 0)
+                {
+                    RankingTable.Draw(dc, this.width, this.height, standings, this.Tournament.CurrentRound, null,
+                                      "Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2");
+                    return;
+                }
+            }
+
             this.DrawGrid(dc);
             this.DrawTexts(dc);
 
@@ -856,10 +927,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             // logos: free ones first, held ones on top
             foreach (var a in this.assemblies)
                 if (a.GrabbedBy == null)
-                    this.DrawLogo(dc, a);
+                    this.DrawLogo(dc, a, nowMs);
             foreach (var a in this.assemblies)
                 if (a.GrabbedBy != null)
-                    this.DrawLogo(dc, a);
+                    this.DrawLogo(dc, a, nowMs);
 
             for (int p = 0; p < 2; p++)
                 if (this.selection[p] != null)
@@ -1001,10 +1072,24 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Neon.DrawText(dc, zoneText, new Point(zone.X, zone.Y + (zone.Height - zoneText.Height) / 2), Neon.Green);
         }
 
-        private void DrawLogo(DrawingContext dc, HabitatAssembly a)
+        private void DrawLogo(DrawingContext dc, HabitatAssembly a, long nowMs)
         {
             var rect = new Rect(a.Center.X - a.Size / 2, a.Center.Y - a.Size / 2, a.Size, a.Size);
+
+            // only drawn shivering, its position stays the same; one after the other, not all at once
+            long phase = (nowMs + this.assemblies.IndexOf(a) * BegEveryMs * 7 / this.assemblies.Count) % BegEveryMs;
+            bool shivers = phase < BegShiverMs && a.GrabbedBy == null && this.PlayerAt(a.Center.X) < 0 && this.IsBegging(a);
+            if (shivers)
+            {
+                double strength = Math.Sin(Math.PI * phase / BegShiverMs);
+                var turn = new RotateTransform(BegAngle * strength * Math.Sin(phase * 2 * Math.PI / 140), a.Center.X, a.Center.Y);
+                turn.Freeze();
+                dc.PushTransform(turn);
+            }
+
             dc.DrawImage(a.Logo, rect);
+            if (shivers)
+                dc.Pop();
 
             if (a.IsSelected)
             {

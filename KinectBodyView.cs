@@ -152,9 +152,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             // populate body colors, one for each BodyIndex
             this.bodyColors = new List<Color>(Neon.BodyColors);
 
-            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.displayWidth, this.displayHeight);
+            this.tournament = new Tournament(Path.Combine(Tournament.Folder, "matches.csv"));
+            this.testTournament = new Tournament(Path.Combine(Tournament.Folder, "matches-test.csv"));
+            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, this.displayWidth, this.displayHeight);
             this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
-            this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project);
+            this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
             this.Simulations = new[] { new SimulatedPlayer(0, this.displayWidth, this.displayHeight), new SimulatedPlayer(1, this.displayWidth, this.displayHeight) };
             this.OpenGrabLog();
 
@@ -190,6 +192,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Phase 3: the game, runs when the court is calibrated
         /// </summary>
         private PongPhase pong;
+
+        /// <summary>
+        /// Results of all matches between real people
+        /// </summary>
+        private readonly Tournament tournament;
+
+        /// <summary>
+        /// Results of matches with simulated players: kept apart, so that testing does not
+        /// change the tournament. Also shown instead of it while a simulated player is there.
+        /// </summary>
+        private readonly Tournament testTournament;
+
+        private const long SaveRetryMs = 10000;
+        private long lastSaveMs;
 
         // ---------------------------------------------------------------------
         // View: the players hardly ever stand in the middle of the sensor's picture and at the
@@ -362,6 +378,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 });
             }
 
+            this.phase.Tournament = this.Simulations[0].Active || this.Simulations[1].Active ? this.testTournament : this.tournament;
+            if (now - this.lastSaveMs >= SaveRetryMs)
+            {
+                // only does something if it did not work before
+                this.lastSaveMs = now;
+                this.tournament.Save();
+                this.testTournament.Save();
+            }
+
             // who is player 1 / 2 (chosen by raising an arm, fixed per TrackingId); only players can grab logos
             this.phase.UpdatePlayers(now, people);
 
@@ -410,7 +435,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 {
                     this.calibration.Update(dt, players, up);
                     if (this.calibration.IsFinished)
-                        this.pong.Start(this.calibration.Court, this.phase.SelectionOf(0), this.phase.SelectionOf(1));
+                    {
+                        bool isTest = this.IsSimulated(players[0]) || this.IsSimulated(players[1]);
+                        this.pong.Start(this.calibration.Court, this.phase.SelectionOf(0), this.phase.SelectionOf(1),
+                                        isTest ? this.testTournament : this.tournament, this.phase.Assemblies, isTest);
+                    }
                 }
             }
 
@@ -422,6 +451,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.phase.GameRunning = this.pong.IsRunning && !this.pong.IsOver;
+            this.phase.CeremonyRunning = this.pong.IsOver;
             this.UpdateView(dt);
 
             // --- draw ---
@@ -463,13 +493,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         this.DrawSimulation(this.Simulations[i], this.OnScreen(JointsOnCourt(players, this.phase.PlayerOf(this.Simulations[i].Id)) ?? simJoints3D[i], simJoints[i]), dc, now);
                 }
 
-                this.DrawSimulationNote(dc);
-
                 if (players == null)
                     this.phase.DrawInvitation(dc, now);
 
                 if (players != null && this.pong.IsRunning)
                     this.pong.DrawTexts(dc, players);
+
+                this.DrawNote(dc);
 
                 // prevent drawing outside of our render area
                 this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
@@ -563,20 +593,29 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
         }
 
+        private bool IsSimulated(PlayerPose player)
+        {
+            return player.TrackingId == this.Simulations[0].Id || player.TrackingId == this.Simulations[1].Id;
+        }
+
         /// <summary>
-        /// Note which simulations are running
+        /// Note which simulations are running and what is wrong with the tournament file
         /// </summary>
-        private void DrawSimulationNote(DrawingContext dc)
+        private void DrawNote(DrawingContext dc)
         {
             string label = "";
             for (int i = 0; i < 2; i++)
             {
                 if (this.Simulations[i].Active)
                 {
-                    label += (label.Length == 0 ? "SIMULATION: " : ", ") + "SPIELER " + (i + 1)
+                    label += (label.Length == 0 ? "SIMULATION (TEST-TURNIER): " : ", ") + "SPIELER " + (i + 1)
                            + (this.Simulations[i].Mode == SimulatedPlayer.SimMode.Bot ? " BOT" : " MAUS") + " [F" + (i + 1) + "]";
                 }
             }
+
+            string problem = this.tournament.Problem ?? this.testTournament.Problem;
+            if (problem != null)
+                label += (label.Length == 0 ? "" : " | ") + problem;
 
             if (label.Length == 0)
                 return;

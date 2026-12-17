@@ -99,6 +99,7 @@
       <DependentUpon>App.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Badges.cs" />
     <Compile Include="CalibrationPhase.cs" />
     <Compile Include="GestureDetector.cs" />
     <Compile Include="GestureResultView.cs" />
@@ -108,8 +109,10 @@
     <Compile Include="Neon.cs" />
     <Compile Include="PlayerTurn.cs" />
     <Compile Include="PongPhase.cs" />
+    <Compile Include="RankingTable.cs" />
     <Compile Include="SimulatedPlayer.cs" />
     <Compile Include="TeamSelectionPhase.cs" />
+    <Compile Include="Tournament.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
       <SubType>Code</SubType>

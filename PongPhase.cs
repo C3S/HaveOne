@@ -5,6 +5,9 @@
 // and side walls. Each hand of a player moves a square paddle in the player's end of the
 // box. The ball gets faster and the paddles get smaller with every return; where the ball
 // hits the paddle determines where it flies. If a player misses it, the other one scores. Who scores PointsToWin first wins.
+// The result is recorded in the tournament at once. Then the winner is shown together with the
+// latest matches between the two teams and, after their first match in this round, the badges of the
+// congress; then the ranking.
 //
 // The simulation works in court coordinates (meters):
 //   X = along the court, negative on the side of player 1, positive on that of player 2
@@ -15,6 +18,7 @@
 namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 {
     using System;
+    using System.Collections.Generic;
     using System.Globalization;
     using Microsoft.Kinect;
     using System.Windows;
@@ -29,6 +33,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double PointSeconds = 1.5;        // pause after a point
         private const double ServeSeconds = 1.5;        // how long the ball waits at the server's end
         private const double OverSeconds = 12;          // how long the winner is shown
+        private const double BadgeSeconds = 30;         // ... with badges: time to get a phone and scan them
+        private const double RankingSeconds = 8;
+        private const int LastMatchCount = 5;           // matches between the two teams shown with the winner
 
         // --- ball and paddles, meters and seconds ---
         private const double BallRadius = 0.09;
@@ -44,7 +51,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double FastHand = 0.05;           // from this way per frame on, meters, the paddle follows at once
         private const double HandKeepSeconds = 0.4;     // a paddle stays this long when its hand is hidden
 
-        private enum State { Off, Countdown, Serve, Play, Point, Over }
+        private enum State { Off, Countdown, Serve, Play, Point, Over, Ranking }
 
         private sealed class Paddle
         {
@@ -67,6 +74,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly HabitatAssembly[] teams = new HabitatAssembly[2];
         private readonly int[] score = new int[2];
         private readonly bool[] visible = new bool[2];
+        private readonly Color[] colors = { Neon.Idle, Neon.Idle };   // kept when a player is not seen any more
+        private readonly Badges badges;
+        private Tournament tournament;
+        private IList<HabitatAssembly> allTeams;
+        private bool isTest;
+
+        // after the match
+        private List<MatchResult> lastMatches = new List<MatchResult>();
+        private List<Standing> standings = new List<Standing>();
+        private bool showBadges;
         private Court court;
         private State state = State.Off;
         private double stateSeconds;
@@ -79,8 +96,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="width">width of the screen (depth space)</param>
         /// <param name="height">height of the screen (depth space)</param>
         /// <param name="project">maps camera space to the screen</param>
-        public PongPhase(double width, double height, Func<Point3D, Point> project)
+        /// <param name="badges">shown after the first match of two teams in a round</param>
+        public PongPhase(double width, double height, Func<Point3D, Point> project, Badges badges)
         {
+            this.badges = badges;
             this.width = width;
             this.height = height;
             this.project = project;
@@ -92,16 +111,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// True when the match is over and the winner has been shown long enough
+        /// True when the match is over and the winner and the ranking have been shown long enough
         /// </summary>
         public bool IsFinished
         {
-            get { return this.state == State.Over && this.stateSeconds > OverSeconds; }
+            get { return this.state == State.Ranking && this.stateSeconds > RankingSeconds; }
         }
 
+        /// <summary>
+        /// True when the match is over, while the winner and the ranking are shown
+        /// </summary>
         public bool IsOver
         {
-            get { return this.state == State.Over; }
+            get { return this.state == State.Over || this.state == State.Ranking; }
         }
 
         public int ScoreOf(int player)
@@ -150,8 +172,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             get { return this.court.Height; }
         }
 
-        public void Start(Court court, HabitatAssembly team1, HabitatAssembly team2)
+        /// <param name="tournament">where the result is recorded</param>
+        /// <param name="allTeams">for the ranking</param>
+        /// <param name="isTest">with a simulated player: shows which pictures of badges are missing</param>
+        public void Start(Court court, HabitatAssembly team1, HabitatAssembly team2, Tournament tournament, IList<HabitatAssembly> allTeams, bool isTest)
         {
+            this.tournament = tournament;
+            this.allTeams = allTeams;
+            this.isTest = isTest;
             this.court = court;
             this.teams[0] = team1;
             this.teams[1] = team2;
@@ -181,12 +209,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (int p = 0; p < 2; p++)
             {
                 this.visible[p] = players[p].Joints != null;
+                if (this.visible[p])
+                    this.colors[p] = players[p].Color;
                 this.UpdatePaddle(this.paddles[p, 0], players[p], JointType.HandLeft, dt);
                 this.UpdatePaddle(this.paddles[p, 1], players[p], JointType.HandRight, dt);
             }
 
             // the game waits while a player is lost
-            if (this.state != State.Over && !(this.visible[0] && this.visible[1]))
+            if (!this.IsOver && !(this.visible[0] && this.visible[1]))
                 return;
 
             this.stateSeconds += dt;
@@ -211,6 +241,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     {
                         this.PlaceBall();
                         this.Enter(State.Serve);
+                    }
+
+                    break;
+
+                case State.Over:
+                    if (this.stateSeconds >= this.CeremonySeconds)
+                    {
+                        this.standings = this.tournament.Standings(this.allTeams);
+                        this.Enter(State.Ranking);
                     }
 
                     break;
@@ -383,7 +422,22 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.lastScorer = player;
             this.server = 1 - this.server;
             this.velocity = new Vector3D();
-            this.Enter(this.score[player] >= PointsToWin ? State.Over : State.Point);
+            if (this.score[player] < PointsToWin)
+            {
+                this.Enter(State.Point);
+                return;
+            }
+
+            string one = this.teams[0].Id, two = this.teams[1].Id;
+            this.tournament.Record(one, two, this.score[0], this.score[1]);
+            this.lastMatches = this.tournament.LastMatches(one, two, LastMatchCount);
+            this.showBadges = this.tournament.MatchesBetween(one, two) == 1 && (this.badges.Any || this.isTest);
+            this.Enter(State.Over);
+        }
+
+        private double CeremonySeconds
+        {
+            get { return this.showBadges ? BadgeSeconds : OverSeconds; }
         }
 
         private static double Clamp(double value, double min, double max)
@@ -409,7 +463,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return;
 
             this.DrawBox(dc, players);
-            if (this.state != State.Over)
+            if (!this.IsOver)
             {
                 this.DrawBallGuides(dc);
                 for (int p = 0; p < 2; p++)
@@ -433,11 +487,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.state == State.Off)
                 return;
 
-            this.DrawScore(dc, players);
+            if (this.state == State.Ranking)
+            {
+                var highlights = new Dictionary<string, Color> { { this.teams[0].Id, this.colors[0] }, { this.teams[1].Id, this.colors[1] } };
+                RankingTable.Draw(dc, this.width, this.height, this.standings, this.tournament.CurrentRound, highlights,
+                                  "Neue Teamauswahl in " + Countdown(RankingSeconds - this.stateSeconds) + " s");
+                return;
+            }
+
+            this.DrawScore(dc);
 
             if (this.state == State.Over)
             {
-                this.DrawWinner(dc, players);
+                this.DrawWinner(dc);
                 return;
             }
 
@@ -587,7 +649,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary>
         /// Score in the middle, team logo and name of each player on their side of the screen
         /// </summary>
-        private void DrawScore(DrawingContext dc, PlayerPose[] players)
+        private void DrawScore(DrawingContext dc)
         {
             const double LogoSize = 34, ScoreWidth = 40;
             int left = this.LeftPlayer();
@@ -598,34 +660,102 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (int p = 0; p < 2; p++)
             {
                 bool onLeft = p == left;
-                var points = Neon.Text(this.score[p].ToString(CultureInfo.InvariantCulture), Neon.Heading, 24, players[p].Color, ScoreWidth, TextAlignment.Center);
-                Neon.DrawText(dc, points, new Point(onLeft ? middle - 10 - ScoreWidth : middle + 10, 4), players[p].Color);
+                var points = Neon.Text(this.score[p].ToString(CultureInfo.InvariantCulture), Neon.Heading, 24, this.colors[p], ScoreWidth, TextAlignment.Center);
+                Neon.DrawText(dc, points, new Point(onLeft ? middle - 10 - ScoreWidth : middle + 10, 4), this.colors[p]);
 
                 double logoX = onLeft ? 8 : this.width - 8 - LogoSize;
                 dc.DrawImage(this.teams[p].Logo, new Rect(logoX, 6, LogoSize, LogoSize));
                 double nameWidth = middle - 10 - ScoreWidth - LogoSize - 18;
-                var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, players[p].Color,
+                var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, this.colors[p],
                                      nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right, LogoSize + 4);
-                Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), players[p].Color);
+                Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), this.colors[p]);
             }
         }
 
-        private void DrawWinner(DrawingContext dc, PlayerPose[] players)
+        private static string Countdown(double seconds)
         {
-            const double LogoSize = 110;
+            return ((int)Math.Ceiling(Math.Max(0, seconds))).ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// The winner, the latest matches of the two teams and the badges
+        /// </summary>
+        private void DrawWinner(DrawingContext dc)
+        {
+            const double LogoSize = 90;
             int winner = this.lastScorer;
-            var box = new Rect(this.width / 2 - 130, this.height * 0.2, 260, this.height * 0.62);
-            dc.DrawRectangle(Neon.Brush(Colors.Black, 215), null, box);
-            Neon.Rectangle(dc, box, players[winner].Color, 1.6);
+            Color color = this.colors[winner];
+            var box = new Rect(24, this.showBadges ? 46 : 100, this.width - 48, this.showBadges ? 358 : 212);
+            dc.DrawRectangle(Neon.Brush(Colors.Black, 235), null, box);
+            Neon.Rectangle(dc, box, color, 1.6);
 
-            this.DrawCentered(dc, "SPIELER " + (winner + 1) + " GEWINNT!", 16, players[winner].Color, box.Y + 14);
-            dc.DrawImage(this.teams[winner].Logo, new Rect(this.width / 2 - LogoSize / 2, box.Y + 46, LogoSize, LogoSize));
-            var name = Neon.Text(this.teams[winner].Name.ToUpperInvariant(), Neon.Heading, 10, Neon.White, box.Width - 20, TextAlignment.Center, 45);
-            Neon.DrawText(dc, name, new Point(box.X + 10, box.Y + 46 + LogoSize + 12), Neon.White);
+            this.DrawCentered(dc, "SPIELER " + (winner + 1) + " GEWINNT!", 16, color, box.Y + 11);
 
-            int rest = (int)Math.Ceiling(Math.Max(0, OverSeconds - this.stateSeconds));
-            var again = Neon.Text("Neue Teamauswahl in " + rest + " s", Neon.Body, 8, Neon.WithAlpha(Neon.White, 170), box.Width, TextAlignment.Center);
-            Neon.DrawText(dc, again, new Point(box.X, box.Bottom - 18), Neon.White, false);
+            double y = box.Y + 42;
+            var left = new Rect(box.X + 14, y, 190, 0);
+            dc.DrawImage(this.teams[winner].Logo, new Rect(left.X + (left.Width - LogoSize) / 2, y, LogoSize, LogoSize));
+            var name = Neon.Text(this.teams[winner].Name.ToUpperInvariant(), Neon.Heading, 8, Neon.White, left.Width, TextAlignment.Center, 42);
+            Neon.DrawText(dc, name, new Point(left.X, y + LogoSize + 8), Neon.White);
+
+            this.DrawLastMatches(dc, new Rect(left.Right + 14, y, box.Right - 14 - left.Right - 14, 0));
+
+            if (this.showBadges)
+            {
+                var title = Neon.Text("SCANNT EURE 40C3-BADGES!", Neon.Heading, 10, Neon.Green, box.Width, TextAlignment.Center);
+                Neon.DrawText(dc, title, new Point(box.X, y + 144), Neon.Green);
+                this.badges.Draw(dc, new Rect(box.X + 40, y + 162, box.Width - 80, 136), winner, color, this.isTest);
+            }
+
+            var next = Neon.Text("Rangliste in " + Countdown(this.CeremonySeconds - this.stateSeconds) + " s",
+                                 Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), box.Width, TextAlignment.Center);
+            Neon.DrawText(dc, next, new Point(box.X, box.Bottom - 13), Neon.White, false);
+        }
+
+        /// <summary>
+        /// The latest matches of the two teams, the one just finished first, and the points
+        /// both have got from their matches in this round. Columns like the score above.
+        /// </summary>
+        private void DrawLastMatches(DrawingContext dc, Rect area)
+        {
+            const double DateWidth = 62, RowHeight = 15;
+            double scoreWidth = (area.Width - DateWidth) / 2, y = area.Y;
+            int left = this.LeftPlayer();
+            Color dim = Neon.WithAlpha(Neon.White, 170);
+
+            var title = Neon.Text("LETZTE SPIELE DIESER TEAMS", Neon.Heading, 8, Neon.Green, area.Width, TextAlignment.Center);
+            Neon.DrawText(dc, title, new Point(area.X, y), Neon.Green);
+            y += 16;
+
+            for (int i = 0; i < 2; i++)
+            {
+                int p = i == 0 ? left : 1 - left;
+                double x = area.X + DateWidth + i * scoreWidth;
+                var team = Neon.Text(this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 7, this.colors[p], scoreWidth - 4, TextAlignment.Center, 12);
+                Neon.DrawText(dc, team, new Point(x + 2, y), this.colors[p], false);
+
+                for (int m = 0; m < this.lastMatches.Count; m++)
+                {
+                    MatchResult match = this.lastMatches[m];
+                    int own = match.ScoreOf(this.teams[p].Id), other = match.ScoreOf(this.teams[1 - p].Id);
+                    var score = Neon.Text(own.ToString(CultureInfo.InvariantCulture), Neon.Heading, 10, own > other ? this.colors[p] : dim, scoreWidth, TextAlignment.Center);
+                    Neon.DrawText(dc, score, new Point(x, y + 13 + m * RowHeight), this.colors[p], false);
+                }
+
+                var points = Neon.Text(this.tournament.PointsAgainst(this.teams[p].Id, this.teams[1 - p].Id).ToString(CultureInfo.InvariantCulture),
+                                       Neon.Heading, 10, Neon.White, scoreWidth, TextAlignment.Center);
+                Neon.DrawText(dc, points, new Point(x, y + 19 + this.lastMatches.Count * RowHeight), Neon.White, false);
+            }
+
+            for (int m = 0; m < this.lastMatches.Count; m++)
+            {
+                var date = Neon.Text(this.lastMatches[m].Time.ToString("dd.MM. HH:mm", CultureInfo.InvariantCulture), Neon.Body, 8, dim, DateWidth);
+                Neon.DrawText(dc, date, new Point(area.X, y + 15 + m * RowHeight), Neon.White, false);
+            }
+
+            double last = y + 16 + this.lastMatches.Count * RowHeight;
+            dc.DrawLine(Neon.Pen(Neon.White, 0.6, 110), new Point(area.X, last), new Point(area.Right, last));
+            var label = Neon.Text("Punkte heute", Neon.Body, 8, Neon.White, DateWidth);
+            Neon.DrawText(dc, label, new Point(area.X, last + 5), Neon.White, false);
         }
 
         private void DrawCentered(DrawingContext dc, string s, double size, Color color, double y)

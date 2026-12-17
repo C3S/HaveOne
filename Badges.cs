@@ -1,0 +1,101 @@
+//------------------------------------------------------------------------------
+// The two badges of the congress that players can collect by scanning a QR code: one for having
+// taken part, one for having won. The pictures are read from the folder "badges" beside the
+// tournament file (see Tournament.Folder), not from the application: whoever has the codes can
+// collect the badges, so they should not get into the public repository.
+//------------------------------------------------------------------------------
+
+namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+{
+    using System;
+    using System.Diagnostics;
+    using System.IO;
+    using System.Windows;
+    using System.Windows.Media;
+    using System.Windows.Media.Imaging;
+
+    internal sealed class Badges
+    {
+        private const string ParticipantFile = "teilgenommen.png";
+        private const string WinnerFile = "gewinner.png";
+
+        private readonly ImageSource participant;
+        private readonly ImageSource winner;
+
+        /// <param name="folder">folder with the pictures of the QR codes</param>
+        public Badges(string folder)
+        {
+            this.participant = Load(Path.Combine(folder, ParticipantFile));
+            this.winner = Load(Path.Combine(folder, WinnerFile));
+        }
+
+        /// <summary>
+        /// Whether there is a picture of at least one badge
+        /// </summary>
+        public bool Any
+        {
+            get { return this.participant != null || this.winner != null; }
+        }
+
+        private static ImageSource Load(string path)
+        {
+            if (!File.Exists(path))
+                return null;
+
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;   // do not keep the file open
+                image.UriSource = new Uri(path);
+                image.EndInit();
+                image.Freeze();
+                return image;
+            }
+            catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is FileFormatException)
+            {
+                Debug.WriteLine("Badge " + path + ": " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Draws both badges side by side with their captions below
+        /// </summary>
+        /// <param name="placeholders">shows which picture is missing instead of leaving it out</param>
+        public void Draw(DrawingContext dc, Rect area, int winningPlayer, Color winnerColor, bool placeholders)
+        {
+            double half = area.Width / 2;
+            DrawOne(dc, this.participant, ParticipantFile, "TEILGENOMMEN", "für beide", Neon.White, new Rect(area.X, area.Y, half, area.Height), placeholders);
+            DrawOne(dc, this.winner, WinnerFile, "GEWONNEN", "nur für Spieler " + (winningPlayer + 1), winnerColor,
+                    new Rect(area.X + half, area.Y, half, area.Height), placeholders);
+        }
+
+        private static void DrawOne(DrawingContext dc, ImageSource image, string file, string title, string note, Color color, Rect area, bool placeholder)
+        {
+            if (image == null && !placeholder)
+                return;
+
+            const double CaptionHeight = 24, Border = 5;   // scanners need a white border around the code
+            double size = Math.Min(area.Width, area.Height - CaptionHeight);
+            var frame = new Rect(area.X + (area.Width - size) / 2, area.Y, size, size);
+            if (image != null)
+            {
+                dc.DrawRectangle(Brushes.White, null, frame);
+                double scale = (size - 2 * Border) / Math.Max(image.Width, image.Height), w = image.Width * scale, h = image.Height * scale;
+                dc.DrawImage(image, new Rect(frame.X + (size - w) / 2, frame.Y + (size - h) / 2, w, h));
+            }
+            else
+            {
+                Neon.Rectangle(dc, frame, Neon.Idle, 1);
+                var missing = Neon.Text("QR-Code fehlt:\nbadges\\" + file, Neon.Body, 8, Neon.Idle, size, TextAlignment.Center);
+                Neon.DrawText(dc, missing, new Point(frame.X, frame.Y + (size - missing.Height) / 2), Neon.Idle, false);
+            }
+
+            var head = Neon.Text(title, Neon.Heading, 9, color, area.Width, TextAlignment.Center);
+            Neon.DrawText(dc, head, new Point(area.X, frame.Bottom + 3), color);
+            var who = Neon.Text(note, Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), area.Width, TextAlignment.Center);
+            Neon.DrawText(dc, who, new Point(area.X, frame.Bottom + 14), Neon.White, false);
+        }
+    }
+}
