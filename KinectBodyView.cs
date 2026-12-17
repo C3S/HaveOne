@@ -394,16 +394,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.testTournament.Save();
             }
 
-            // who is player 1 / 2 (chosen by raising an arm, fixed per TrackingId); only players can grab logos
+            // who is player 1 / 2 (chosen by raising an arm, fixed per TrackingId); players can grab logos,
+            // spectators only while a player area is free, to read about a team
             this.phase.UpdatePlayers(now, people);
 
             foreach (var t in tracked)
             {
                 Body body = t.Item1;
-                bool isPlayer = this.phase.PlayerOf(body.TrackingId) >= 0;
-                this.UpdateHand(body.TrackingId, body.HandLeftState, body.HandLeftConfidence, true, t.Item2[JointType.HandLeft], isPlayer, now);
+                bool mayGrab = this.MayGrab(body.TrackingId);
+                this.UpdateHand(body.TrackingId, body.HandLeftState, body.HandLeftConfidence, true, t.Item2[JointType.HandLeft], mayGrab, now);
                 this.LogHand(body, true, t.Item2[JointType.HandLeft]);
-                this.UpdateHand(body.TrackingId, body.HandRightState, body.HandRightConfidence, false, t.Item2[JointType.HandRight], isPlayer, now);
+                this.UpdateHand(body.TrackingId, body.HandRightState, body.HandRightConfidence, false, t.Item2[JointType.HandRight], mayGrab, now);
                 this.LogHand(body, false, t.Item2[JointType.HandRight]);
             }
 
@@ -412,7 +413,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 if (simulation.Active)
                 {
                     this.UpdateHand(simulation.Id, simulation.HandState, simulation.Confidence, simulation.HandJoint == JointType.HandLeft,
-                                    simulation.Hand, this.phase.PlayerOf(simulation.Id) >= 0, now);
+                                    simulation.Hand, this.MayGrab(simulation.Id), now);
                 }
             }
 
@@ -491,8 +492,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 // spectators first, as dim grey wire frames without hand symbols; players on top in their color
                 foreach (var t in tracked)
                 {
-                    if (this.phase.PlayerOf(t.Item1.TrackingId) < 0)
-                        this.DrawBody(Tracked(t.Item1), this.OnScreen(t.Item1.Joints, t.Item2), dc, this.phase.SpectatorColor(t.Item1.TrackingId, now));
+                    if (this.phase.PlayerOf(t.Item1.TrackingId) >= 0)
+                        continue;
+
+                    Color color = this.phase.SpectatorColor(t.Item1.TrackingId, now);
+                    Dictionary<JointType, Point> points = this.OnScreen(t.Item1.Joints, t.Item2);
+                    this.DrawBody(Tracked(t.Item1), points, dc, color);
+
+                    // hands only while they can grab a logo
+                    if (players == null && this.phase.MayBrowse(t.Item1.TrackingId))
+                    {
+                        this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, points[JointType.HandLeft], color, dc);
+                        this.DrawHand(t.Item1.TrackingId, t.Item1.HandRightState, false, points[JointType.HandRight], color, dc);
+                    }
                 }
 
                 foreach (var t in tracked)
@@ -622,6 +634,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.DrawBody(jt => true, joints, dc, color);
             this.DrawHand(bot.Id, bot.HandState, true, joints[JointType.HandLeft], color, dc);
             this.DrawHand(bot.Id, bot.HandState, false, joints[JointType.HandRight], color, dc);
+        }
+
+        /// <summary>
+        /// Whether a body may grab logos: players, and spectators while a player area is free
+        /// </summary>
+        private bool MayGrab(ulong trackingId)
+        {
+            return this.phase.PlayerOf(trackingId) >= 0 || this.phase.MayBrowse(trackingId);
         }
 
         private bool IsSimulated(PlayerPose player)
@@ -839,7 +859,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// for ReleaseTimeoutMs (see ReleaseTimedOutGrabs). The logo then stays at its
         /// position from the last Closed frame.
         /// </summary>
-        private void UpdateHand(ulong trackingId, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, bool isPlayer, long now)
+        private void UpdateHand(ulong trackingId, HandState handState, TrackingConfidence confidence, bool leftHand, Point handPosition, bool mayGrab, long now)
         {
             if (!IsValid(handPosition))
                 return;
@@ -864,8 +884,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     grab.MustOpen = false;
             }
 
-            // only the two players interact; a body that is no longer a player lets go
-            if (!isPlayer)
+            // a body that may no longer grab lets go
+            if (!mayGrab)
             {
                 if (grab.Target != null)
                     this.Release(grab, now);

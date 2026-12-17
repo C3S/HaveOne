@@ -50,10 +50,12 @@ DmxTest\bin\Debug\net48\DmxTest.exe -port COM7
 
 Visitors play 3D-Pong for the teams (assemblies) of the habitat. There is no schedule: anybody can play for any team at any time.
 
+While a player area is free, spectators may grab logos in the middle as well, to read about the teams: the info is shown in a free player area, the one on the spectator's side if both are free. They cannot take the logos out of the middle or choose a team.
+
 - A round lasts one day, from 6:00 to 6:00.
 - Each pairing of two teams is worth 10 points per round, shared according to the matches won (rounded half up). A team only reaches the maximum by playing all others.
 - Logos on the start screen shrink with the logarithm of the matches their team has played in this round: 25 % after 10 matches, at most 50 %. When a player has chosen a team, all teams that have not played against it in this round grow by 25 % and shiver now and then.
-- After a match: the winner, the last 5 matches of the pairing and the congress badge for taking part; after the first match of the pairing in this round also the hidden badge for the winner. Then the ranking. While nobody is a player (there are only spectators, or nobody at all), the start screen fades over every 37 seconds, by turns, to the ranking (8 seconds) and to a single rally of two bots, which does not count for anything. As soon as somebody raises an arm during the rally, the start screen is back at once. The ranking does not appear before the first match of a round, unless there have been matches with simulated players in this round: then their ranking is shown, marked in red as a test. Without a ranking, there is only the rally.
+- After a match: the winner, the last 5 matches of the pairing and the congress badge for taking part; after the first match of the pairing in this round also the hidden badge for the winner. Then the ranking. While nobody is a player (there are only spectators, or nobody at all) and no spectator reads about a team, the start screen fades over every 37 seconds, by turns, to the ranking (8 seconds) and to three rallies of two bots, which do not count for anything. As soon as somebody raises an arm during the rallies, the start screen is back at once. The ranking does not appear before the first match of a round, unless there have been matches with simulated players in this round: then their ranking is shown, marked in red as a test. Without a ranking, there are only the rallies.
 
 Everything is kept in `Documents\HaveOne` (or the folder in the environment variable `HAVEONE_DATA`):
 

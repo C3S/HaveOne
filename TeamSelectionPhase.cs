@@ -22,6 +22,9 @@
 // a banner shows the pairing, then the calibration of the court (phase 2, see
 // CalibrationPhase) and the game (phase 3, see PongPhase) follow. The players stay bound to their slots here; if one of them leaves or
 // is gone for too long, it goes back to the team selection.
+// While a player area is free, spectators may grab logos in the middle, too, but not take them
+// out of it: the info of the logo is shown in a free player area, the one on the spectator's side
+// of the screen if both are free.
 // After a game, the players stay players, unless somebody is watching: then both slots are
 // freed, and first the spectators, then the former players are asked to play (see Invitation).
 //
@@ -31,8 +34,8 @@
 // While nobody is a player (there are only spectators, or nobody at all), something is faded in
 // after PauseMs, by turns: the ranking for RankingMs, as soon as there has been a match in this
 // round (until then the ranking of the test matches with simulated players, if there is one), and
-// a single rally of two bots (see DemoRally). Without a ranking, there is only the rally. As soon as
-// somebody raises an arm during the rally, the start screen is back at once, without fading.
+// three rallies of two bots (see DemoRally). Without a ranking, there are only the rallies. As soon as
+// somebody raises an arm during the rallies, the start screen is back at once, without fading.
 //
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
@@ -62,7 +65,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // --- ranking and rally of two bots on the start screen, by turns ---
         private const long PauseMs = 37000;       // between them
         private const long RankingMs = 8000;
-        private const long DemoMaxMs = 40000;     // for a rally that does not end
+        private const long DemoMaxMs = 90000;     // for rallies that do not end
 
         // --- motion of the floating logos ---
         private const double DriftMinSpeed = 6;   // units per second
@@ -139,6 +142,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private double showPart;                 // 0 = start screen, 1 = what is shown, in between while one fades into the other
         private bool demoNext;
         private bool armRaised;                  // by anybody in this frame, also before it counts as a gesture
+        private readonly Dictionary<ulong, double> personX = new Dictionary<ulong, double>();   // where people stand on the screen
 
         public TeamSelectionPhase(List<HabitatAssembly> assemblies, Tournament tournament, double width, double height)
         {
@@ -190,9 +194,21 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public bool CanGrab(HabitatAssembly a, ulong trackingId)
         {
+            if (this.PlayerOf(trackingId) < 0)
+                return this.MayBrowse(trackingId) && !a.IsSelected && this.PlayerAt(a.Center.X) < 0;
+
             // a chosen team logo may be picked up again to change one's mind, as long as not
             // both players have chosen (state Ready), but only by the player who chose it
             return this.state == State.Selecting && (!a.IsSelected || a.SelectedBy == this.PlayerOf(trackingId));
+        }
+
+        /// <summary>
+        /// Whether a spectator may grab logos in the middle, to read their info in a free player area:
+        /// while a player area is free and the start screen can be seen
+        /// </summary>
+        public bool MayBrowse(ulong trackingId)
+        {
+            return this.state == State.Selecting && this.PlayerOf(trackingId) < 0 && this.FreePlaces > 0 && this.show == Show.None;
         }
 
         /// <summary>
@@ -228,8 +244,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public void UpdatePlayers(long nowMs, IList<TrackedPerson> people)
         {
             this.armRaised = false;
+            this.personX.Clear();
             foreach (var person in people)
+            {
                 this.armRaised |= person.LeftArmUp || person.RightArmUp;
+                this.personX[person.TrackingId] = person.X;
+            }
 
             this.UpdateGestures(nowMs, people);
 
@@ -565,6 +585,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     int holder = this.PlayerOf(a.GrabbedBy.TrackingId);
                     if (holder >= 0)
                         a.Holder = holder;
+                    else
+                        this.KeepInMiddle(a);   // held by a spectator
                 }
 
                 if (this.state == State.Selecting && a.IsSelected && a.GrabbedBy != null)
@@ -630,8 +652,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.quietSinceMs = nowMs;
             }
 
-            // a single player is enough to keep them away; spectators do not matter
-            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive)
+            // a single player is enough to keep them away; spectators do not matter, unless they read about a team
+            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive || this.Browsed(0) != null || this.Browsed(1) != null)
             {
                 this.showWanted = false;
                 this.quietSinceMs = nowMs;
@@ -775,6 +797,56 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// the walls of the middle frame and from other logos, bouncing as a last resort;
         /// let go outside the frame, it glides in
         /// </summary>
+        /// <summary>
+        /// Logos held by spectators stay in the frame in the middle
+        /// </summary>
+        private void KeepInMiddle(HabitatAssembly a)
+        {
+            double r = a.Size / 2;
+            a.Center = new Point(Math.Max(this.third + r, Math.Min(2 * this.third - r, a.Center.X)),
+                                 Math.Max(this.middleTop + r, Math.Min(this.middleBottom - r, a.Center.Y)));
+        }
+
+        /// <summary>
+        /// The logo held by a spectator whose info is shown in a free player area, null if none. Each
+        /// spectator's logo goes to the free area on their side of the screen, or else to the other
+        /// free one; if two want the same area, the second one goes to the other one, if it is free.
+        /// </summary>
+        private HabitatAssembly Browsed(int player)
+        {
+            var result = new HabitatAssembly[2];
+            var waiting = new List<HabitatAssembly>();
+            foreach (var a in this.assemblies)
+            {
+                if (a.GrabbedBy == null || this.PlayerOf(a.GrabbedBy.TrackingId) >= 0)
+                    continue;
+
+                double x;
+                int side = this.personX.TryGetValue(a.GrabbedBy.TrackingId, out x) && x < this.width / 2 ? 0 : 1;
+                int area = this.IsFree(side) ? side : 1 - side;
+                if (!this.IsFree(area))
+                    continue;
+                if (result[area] == null)
+                    result[area] = a;
+                else
+                    waiting.Add(a);
+            }
+
+            foreach (var a in waiting)
+            {
+                for (int p = 0; p < 2; p++)
+                {
+                    if (this.IsFree(p) && result[p] == null)
+                    {
+                        result[p] = a;
+                        break;
+                    }
+                }
+            }
+
+            return result[player];
+        }
+
         private void Drift(HabitatAssembly a, double dt)
         {
             Vector v = a.Velocity;
@@ -997,7 +1069,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Opacity of the rally of the bots, over everything else of the phase
+        /// Opacity of the rallies of the bots, over everything else of the phase
         /// </summary>
         public double DemoOpacity
         {
@@ -1005,7 +1077,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Set when the rally of the bots is over
+        /// Set when the rallies of the bots are over
         /// </summary>
         public bool DemoOver { get; set; }
 
@@ -1151,6 +1223,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             HabitatAssembly candidate = this.InfoCandidate(p);
+            HabitatAssembly browsed = this.IsFree(p) ? this.Browsed(p) : null;
+            if (browsed != null)
+            {
+                // a spectator reads about a team; they may become this player right away
+                this.DrawInfo(dc, p, browsed, Neon.White);
+            }
+
             if (candidate == null)
             {
                 // blinking prompt, like an arcade attract screen
@@ -1164,15 +1243,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return;
             }
 
-            // info text, without a frame
-            Rect panel = this.InfoPanel(p);
-            var head = Neon.Text(candidate.Name.ToUpperInvariant(), Neon.Heading, 8, color, panel.Width, TextAlignment.Left, 30);
-            Neon.DrawText(dc, head, panel.TopLeft, color);
-
-            string infoText = string.IsNullOrEmpty(candidate.Info) ? "(Infotext folgt)" : candidate.Info;
-            var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width, TextAlignment.Left,
-                                 Math.Max(10, panel.Height - head.Height - 6), TextTrimming.WordEllipsis);
-            Neon.DrawText(dc, info, new Point(panel.X, panel.Y + head.Height + 5), Neon.White, false);
+            this.DrawInfo(dc, p, candidate, color);
 
             // selection zone at the outer edge; scan lines fill it while a logo rests on it
             Rect zone = this.SelectZone(p);
@@ -1192,6 +1263,21 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             var zoneText = Neon.Text("TEAM\nWÄHLEN", Neon.Heading, 8, Neon.Green, zone.Width, TextAlignment.Center);
             Neon.DrawText(dc, zoneText, new Point(zone.X, zone.Y + (zone.Height - zoneText.Height) / 2), Neon.Green);
+        }
+
+        /// <summary>
+        /// Name and info text of a team at the top of a player area, without a frame
+        /// </summary>
+        private void DrawInfo(DrawingContext dc, int p, HabitatAssembly team, Color color)
+        {
+            Rect panel = this.InfoPanel(p);
+            var head = Neon.Text(team.Name.ToUpperInvariant(), Neon.Heading, 8, color, panel.Width, TextAlignment.Left, 30);
+            Neon.DrawText(dc, head, panel.TopLeft, color);
+
+            string infoText = string.IsNullOrEmpty(team.Info) ? "(Infotext folgt)" : team.Info;
+            var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width, TextAlignment.Left,
+                                 Math.Max(10, panel.Height - head.Height - 6), TextTrimming.WordEllipsis);
+            Neon.DrawText(dc, info, new Point(panel.X, panel.Y + head.Height + 5), Neon.White, false);
         }
 
         private void DrawLogo(DrawingContext dc, HabitatAssembly a, long nowMs)

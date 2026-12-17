@@ -36,6 +36,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double OneBadgeSeconds = 20;      // ... with badges: time to get a phone and scan them
         private const double TwoBadgesSeconds = 30;
         private const double RankingSeconds = 8;
+        private const int DemoRallies = 3;              // in the demonstration on the start screen
         private const int LastMatchCount = 5;           // matches between the two teams shown with the winner
 
         // --- ball and paddles, meters and seconds ---
@@ -80,7 +81,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Tournament tournament;
         private IList<HabitatAssembly> allTeams;
         private bool isTest;
-        private bool isDemo;        // one rally of two bots on the start screen, see DemoRally
+        private bool isDemo;        // a few rallies of two bots on the start screen, see DemoRally
 
         // after the match
         private List<MatchResult> lastMatches = new List<MatchResult>();
@@ -197,7 +198,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Starts a single rally for the demonstration on the start screen: no teams, no score, nothing is recorded
+        /// Starts DemoRallies rallies for the demonstration on the start screen: no teams, no score, nothing is recorded
         /// </summary>
         public void StartDemo(Court court)
         {
@@ -215,11 +216,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// True when the rally of the demonstration is over and the missed ball has been seen for a moment
+        /// True when the last rally of the demonstration is over and the missed ball has been seen for a moment
         /// </summary>
         public bool IsDemoOver
         {
-            get { return this.isDemo && this.state == State.Point && this.stateSeconds >= PointSeconds; }
+            get { return this.isDemo && this.state == State.Point && this.stateSeconds >= PointSeconds && this.score[0] + this.score[1] >= DemoRallies; }
         }
 
         public void Stop()
@@ -267,7 +268,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     break;
 
                 case State.Point:
-                    if (this.stateSeconds >= PointSeconds && !this.isDemo)
+                    if (this.stateSeconds >= PointSeconds && !this.IsDemoOver)
                     {
                         this.PlaceBall();
                         this.Enter(State.Serve);
@@ -450,7 +451,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             if (this.isDemo)
             {
+                // only counts the rallies; nobody wins
+                this.score[player]++;
                 this.lastScorer = player;
+                this.server = 1 - this.server;
                 this.velocity = new Vector3D();
                 this.Enter(State.Point);
                 return;

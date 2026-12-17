@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
-// Demonstration on the start screen: two bots (see SimulatedPlayer) play a single rally, until one
-// of them misses the ball. Nothing else of a match: no teams, no score, nothing is recorded, no
+// Demonstration on the start screen: two bots (see SimulatedPlayer) play three rallies, each until
+// one of them misses the ball. Nothing else of a match: no teams, no score, nothing is recorded, no
 // winner. In the middle, people are asked to raise an arm; as soon as anybody does, the start
 // screen is back at once. When it is shown, see TeamSelectionPhase.
 //
@@ -47,7 +47,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public bool IsRunning { get; private set; }
 
         /// <summary>
-        /// True when the rally is over and the missed ball has been seen for a moment, or when there is
+        /// True when the last rally is over and the missed ball has been seen for a moment, or when there is
         /// nothing to show
         /// </summary>
         public bool IsOver
