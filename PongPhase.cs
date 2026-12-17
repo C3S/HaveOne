@@ -6,8 +6,8 @@
 // box. The ball gets faster and the paddles get smaller with every return; where the ball
 // hits the paddle determines where it flies. If a player misses it, the other one scores. Who scores PointsToWin first wins.
 // The result is recorded in the tournament at once. Then the winner is shown together with the
-// latest matches between the two teams and, after their first match in this round, the badges of the
-// congress; then the ranking.
+// latest matches between the two teams and the badges of the congress (that for the winner only after
+// the first match of the two teams in this round); then the ranking.
 //
 // The simulation works in court coordinates (meters):
 //   X = along the court, negative on the side of player 1, positive on that of player 2
@@ -33,7 +33,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double PointSeconds = 1.5;        // pause after a point
         private const double ServeSeconds = 1.5;        // how long the ball waits at the server's end
         private const double OverSeconds = 12;          // how long the winner is shown
-        private const double BadgeSeconds = 30;         // ... with badges: time to get a phone and scan them
+        private const double OneBadgeSeconds = 20;      // ... with badges: time to get a phone and scan them
+        private const double TwoBadgesSeconds = 30;
         private const double RankingSeconds = 8;
         private const int LastMatchCount = 5;           // matches between the two teams shown with the winner
 
@@ -83,7 +84,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         // after the match
         private List<MatchResult> lastMatches = new List<MatchResult>();
         private List<Standing> standings = new List<Standing>();
-        private bool showBadges;
+        private bool showParticipantBadge;
+        private bool showWinnerBadge;
         private Court court;
         private State state = State.Off;
         private double stateSeconds;
@@ -96,7 +98,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="width">width of the screen (depth space)</param>
         /// <param name="height">height of the screen (depth space)</param>
         /// <param name="project">maps camera space to the screen</param>
-        /// <param name="badges">shown after the first match of two teams in a round</param>
+        /// <param name="badges">shown together with the winner</param>
         public PongPhase(double width, double height, Func<Point3D, Point> project, Badges badges)
         {
             this.badges = badges;
@@ -431,13 +433,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             string one = this.teams[0].Id, two = this.teams[1].Id;
             this.tournament.Record(one, two, this.score[0], this.score[1]);
             this.lastMatches = this.tournament.LastMatches(one, two, LastMatchCount);
-            this.showBadges = this.tournament.MatchesBetween(one, two) == 1 && (this.badges.Any || this.isTest);
+            this.showParticipantBadge = this.badges.HasParticipant || this.isTest;
+            this.showWinnerBadge = this.tournament.MatchesBetween(one, two) == 1 && (this.badges.HasWinner || this.isTest);
             this.Enter(State.Over);
         }
 
         private double CeremonySeconds
         {
-            get { return this.showBadges ? BadgeSeconds : OverSeconds; }
+            get { return this.showParticipantBadge && this.showWinnerBadge ? TwoBadgesSeconds : this.ShowsBadge ? OneBadgeSeconds : OverSeconds; }
+        }
+
+        private bool ShowsBadge
+        {
+            get { return this.showParticipantBadge || this.showWinnerBadge; }
         }
 
         private static double Clamp(double value, double min, double max)
@@ -685,7 +693,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             const double LogoSize = 90;
             int winner = this.lastScorer;
             Color color = this.colors[winner];
-            var box = new Rect(24, this.showBadges ? 46 : 100, this.width - 48, this.showBadges ? 358 : 212);
+            var box = new Rect(24, this.ShowsBadge ? 46 : 100, this.width - 48, this.ShowsBadge ? 358 : 212);
             dc.DrawRectangle(Neon.Brush(Colors.Black, 235), null, box);
             Neon.Rectangle(dc, box, color, 1.6);
 
@@ -699,11 +707,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             this.DrawLastMatches(dc, new Rect(left.Right + 14, y, box.Right - 14 - left.Right - 14, 0));
 
-            if (this.showBadges)
+            if (this.ShowsBadge)
             {
-                var title = Neon.Text("SCANNT EURE 40C3-BADGES!", Neon.Heading, 10, Neon.Green, box.Width, TextAlignment.Center);
+                var title = Neon.Text(this.showWinnerBadge ? "SCANNT EURE 40C3-BADGES!" : "SCANNT EUREN 40C3-BADGE!", Neon.Heading, 10, Neon.Green, box.Width, TextAlignment.Center);
                 Neon.DrawText(dc, title, new Point(box.X, y + 144), Neon.Green);
-                this.badges.Draw(dc, new Rect(box.X + 40, y + 162, box.Width - 80, 136), winner, color, this.isTest);
+                this.badges.Draw(dc, new Rect(box.X + 40, y + 162, box.Width - 80, 136), this.showParticipantBadge, this.showWinnerBadge, winner, color);
             }
 
             var next = Neon.Text("Rangliste in " + Countdown(this.CeremonySeconds - this.stateSeconds) + " s",

@@ -2,3 +2,5 @@ bin/
 obj/
 .vs/
 *.user
+# QR codes of the congress badges: whoever has them can collect the badges
+/Images/Badges/*.svg

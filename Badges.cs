@@ -1,6 +1,7 @@
 //------------------------------------------------------------------------------
 // The two badges of the congress that players can collect by scanning a QR code: one for having
-// taken part, one for having won. The pictures are read from the folder "badges" beside the
+// taken part, shown after every match, and a hidden one for having won, a surprise only shown after
+// the first match of two teams in a round. The pictures are read from the folder "badges" beside the
 // tournament file (see Tournament.Folder), not from the application: whoever has the codes can
 // collect the badges, so they should not get into the public repository.
 //------------------------------------------------------------------------------
@@ -29,12 +30,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.winner = Load(Path.Combine(folder, WinnerFile));
         }
 
-        /// <summary>
-        /// Whether there is a picture of at least one badge
-        /// </summary>
-        public bool Any
+        public bool HasParticipant
         {
-            get { return this.participant != null || this.winner != null; }
+            get { return this.participant != null; }
+        }
+
+        public bool HasWinner
+        {
+            get { return this.winner != null; }
         }
 
         private static ImageSource Load(string path)
@@ -60,22 +63,23 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Draws both badges side by side with their captions below
+        /// Draws one badge in the middle or both side by side, with their captions below. Instead of
+        /// a missing picture, it shows the name of the file.
         /// </summary>
-        /// <param name="placeholders">shows which picture is missing instead of leaving it out</param>
-        public void Draw(DrawingContext dc, Rect area, int winningPlayer, Color winnerColor, bool placeholders)
+        public void Draw(DrawingContext dc, Rect area, bool showParticipant, bool showWinner, int winningPlayer, Color winnerColor)
         {
-            double half = area.Width / 2;
-            DrawOne(dc, this.participant, ParticipantFile, "TEILGENOMMEN", "für beide", Neon.White, new Rect(area.X, area.Y, half, area.Height), placeholders);
-            DrawOne(dc, this.winner, WinnerFile, "GEWONNEN", "nur für Spieler " + (winningPlayer + 1), winnerColor,
-                    new Rect(area.X + half, area.Y, half, area.Height), placeholders);
+            double width = showParticipant && showWinner ? area.Width / 2 : area.Width;
+            if (showParticipant)
+                DrawOne(dc, this.participant, ParticipantFile, "TEILGENOMMEN", "für beide", Neon.White, new Rect(area.X, area.Y, width, area.Height));
+            if (showWinner)
+            {
+                DrawOne(dc, this.winner, WinnerFile, "GEWONNEN", "nur für Spieler " + (winningPlayer + 1), winnerColor,
+                        new Rect(area.Right - width, area.Y, width, area.Height));
+            }
         }
 
-        private static void DrawOne(DrawingContext dc, ImageSource image, string file, string title, string note, Color color, Rect area, bool placeholder)
+        private static void DrawOne(DrawingContext dc, ImageSource image, string file, string title, string note, Color color, Rect area)
         {
-            if (image == null && !placeholder)
-                return;
-
             const double CaptionHeight = 24, Border = 5;   // scanners need a white border around the code
             double size = Math.Min(area.Width, area.Height - CaptionHeight);
             var frame = new Rect(area.X + (area.Width - size) / 2, area.Y, size, size);
