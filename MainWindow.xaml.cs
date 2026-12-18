@@ -23,6 +23,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
     using System.Windows.Controls;
     using System.Windows.Input;
     using System.Windows.Media.Imaging;
+    using System.Windows.Threading;
 
     /// <summary>
     /// Interaction logic for the MainWindow
@@ -73,6 +74,25 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private bool sensorWasAvailable = false;
 
         /// <summary>
+        /// Without a sensor the SDK sends no frames at all, so nothing would be drawn and the app would
+        /// seem to hang. Once no frame has come for this long and the sensor is not available, this
+        /// timer feeds empty frames instead, so that the simulated players (F1/F2) can be used.
+        /// </summary>
+        private readonly DispatcherTimer noSensorTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(1000.0 / 30) };
+
+        /// <summary> Time the sensor gets after the start, and after its last frame, before empty frames are fed </summary>
+        private static readonly TimeSpan NoSensorGrace = TimeSpan.FromSeconds(3);
+
+        /// <summary> How long the message that there is no sensor is shown </summary>
+        private const double NoSensorMessageSeconds = 8;
+
+        /// <summary> Uptime of the last body frame from the sensor </summary>
+        private TimeSpan lastSensorFrame = TimeSpan.Zero;
+
+        /// <summary> Empty frames, there are no Body objects without a sensor </summary>
+        private static readonly Body[] NoBodies = new Body[0];
+
+        /// <summary>
         /// Initializes a new instance of the MainWindow class
         /// </summary>
         public MainWindow()
@@ -118,7 +138,36 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.PreviewMouseMove += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseDown += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseUp += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
+
+            this.noSensorTimer.Tick += this.NoSensorTimer_Tick;
+            this.noSensorTimer.Start();
         }
+
+        /// <summary>
+        /// Feeds an empty frame while the sensor is missing; see noSensorTimer. The message is shown
+        /// only if the sensor was never there: a sensor that drops out for a moment during the
+        /// congress should not bring it up.
+        /// </summary>
+        private void NoSensorTimer_Tick(object sender, EventArgs e)
+        {
+            if (this.kinectSensor == null || this.kinectBodyView == null)
+                return;
+
+            TimeSpan now = this.appUptime.Elapsed;
+            if (this.kinectSensor.IsAvailable || now - this.lastSensorFrame < NoSensorGrace)
+                return;
+
+            if (!this.noSensorMessageShown && !this.sensorWasAvailable)
+            {
+                this.noSensorMessageShown = true;
+                this.kinectBodyView.ShowNoSensorMessage(NoSensorMessageSeconds);
+            }
+
+            this.kinectBodyView.UpdateBodyFrame(NoBodies, new Vector4());
+        }
+
+        /// <summary> True once the message that there is no sensor was shown; at most once per run </summary>
+        private bool noSensorMessageShown = false;
 
         /// <summary>
         /// Passes the mouse position, in scene (depth space) coordinates, to the simulated players
@@ -204,6 +253,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <param name="e">event arguments</param>
         private void MainWindow_Closing(object sender, CancelEventArgs e)
         {
+            this.noSensorTimer.Stop();
+
             if (this.bodyFrameReader != null)
             {
                 // BodyFrameReader is IDisposable
@@ -317,6 +368,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (dataReceived)
             {
+                this.lastSensorFrame = this.appUptime.Elapsed;
+
                 // visualize the new body data
                 this.kinectBodyView.UpdateBodyFrame(this.bodies, floor);
             }

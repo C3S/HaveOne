@@ -531,6 +531,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     this.pong.DrawTexts(dc, players);
 
                 this.DrawNote(dc);
+                this.DrawNoSensorMessage(dc, now);
 
                 // prevent drawing outside of our render area
                 this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
@@ -687,6 +688,50 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Neon.DrawText(dc, text, new Point(0, this.displayHeight - 11), SimulatedPlayer.BodyColor, false);
         }
 
+        // ---------------------------------------------------------------------
+        // No sensor: on developer machines, or to try the software out without a Kinect. The main
+        // window then feeds empty frames, and a message in the middle says so for a few seconds.
+        // ---------------------------------------------------------------------
+
+        private const string NoSensorTitle = "KEINE KINECT V2 GEFUNDEN\nNO KINECT V2 FOUND";
+
+        private const string NoSensorHint = "F1 / F2: Spieler 1 / 2 als Bot (automatisch) oder mit der Maus\n"
+                                          + "F1 / F2: player 1 / 2 as a bot (automatic) or with the mouse";
+
+        private const long NoSensorFadeMs = 600;
+
+        private long noSensorMessageUntilMs = -1;
+
+        /// <summary>
+        /// Shows the message that there is no sensor, with the hint at the simulated players
+        /// </summary>
+        public void ShowNoSensorMessage(double seconds)
+        {
+            this.noSensorMessageUntilMs = this.clock.ElapsedMilliseconds + (long)(seconds * 1000);
+        }
+
+        private void DrawNoSensorMessage(DrawingContext dc, long now)
+        {
+            long left = this.noSensorMessageUntilMs - now;
+            if (left <= 0)
+                return;
+
+            double width = this.displayWidth - 80;
+            var title = Neon.Text(NoSensorTitle, Neon.Heading, 11, Neon.White, width, TextAlignment.Center);
+            var hint = Neon.Text(NoSensorHint, Neon.Body, 7.5, SimulatedPlayer.BodyColor, width, TextAlignment.Center);
+            const double Gap = 8, Padding = 10;
+            double height = title.Height + Gap + hint.Height;
+            double top = (this.displayHeight - height) / 2;
+
+            dc.PushOpacity(Math.Min(1.0, left / (double)NoSensorFadeMs));
+            var box = new Rect(40 - Padding, top - Padding, width + 2 * Padding, height + 2 * Padding);
+            dc.DrawRectangle(Neon.Brush(Colors.Black, 220), null, box);
+            Neon.Rectangle(dc, box, Neon.Idle, 1);
+            Neon.DrawText(dc, title, new Point(40, top), Neon.White);
+            Neon.DrawText(dc, hint, new Point(40, top + title.Height + Gap), SimulatedPlayer.BodyColor, false);
+            dc.Pop();
+        }
+
         /// <summary>
         /// The two players with their joints in camera space, for the phases after the team selection
         /// </summary>
@@ -771,9 +816,25 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private Point ProjectToDepth(Point3D p)
         {
-            DepthSpacePoint d = this.coordinateMapper.MapCameraPointToDepthSpace(
-                new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z });
-            return new Point(d.X, d.Y);
+            return this.ToDepth(new CameraSpacePoint { X = (float)p.X, Y = (float)p.Y, Z = (float)p.Z });
+        }
+
+        // Kinect v2 depth camera as a pinhole, for when there is no sensor: the SDK's coordinate mapper
+        // only knows the lens of a connected sensor and returns -Infinity without one
+        private const double DepthFocalLength = 365.5;
+
+        /// <summary>
+        /// Maps a point in camera space to the picture of the sensor (depth space); without a sensor
+        /// (simulated players only) with the typical lens of a Kinect v2
+        /// </summary>
+        private Point ToDepth(CameraSpacePoint p)
+        {
+            DepthSpacePoint d = this.coordinateMapper.MapCameraPointToDepthSpace(p);
+            if (!float.IsInfinity(d.X) && !float.IsInfinity(d.Y) || p.Z <= 0)
+                return new Point(d.X, d.Y);
+
+            return new Point(this.displayWidth / 2.0 + DepthFocalLength * p.X / p.Z,
+                             this.displayHeight / 2.0 - DepthFocalLength * p.Y / p.Z);
         }
 
         /// <summary>
@@ -792,8 +853,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     position.Z = InferredZPositionClamp;
                 }
 
-                DepthSpacePoint depthSpacePoint = this.coordinateMapper.MapCameraPointToDepthSpace(position);
-                jointPoints[entry.Key] = new Point(depthSpacePoint.X, depthSpacePoint.Y);
+                jointPoints[entry.Key] = this.ToDepth(position);
             }
 
             return jointPoints;

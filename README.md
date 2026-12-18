@@ -46,6 +46,10 @@ DmxTest\bin\Debug\net48\DmxTest.exe -list
 DmxTest\bin\Debug\net48\DmxTest.exe -port COM7
 ```
 
+### Without a Kinect
+
+If no Kinect v2 is found within 3 seconds, the app runs on its own clock and shows a short message in the middle of the screen. F1 and F2 switch player 1 and 2 between off, bot and mouse, so the whole game can be tried out on a developer machine. Without a sensor, the picture of the sensor is approximated with the typical lens of a Kinect v2, because the SDK's coordinate mapper needs a connected sensor.
+
 ## Tournament
 
 Visitors play 3D-Pong for the teams (assemblies) of the habitat. There is no schedule: anybody can play for any team at any time.
