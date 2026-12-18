@@ -62,15 +62,9 @@
   <PropertyGroup>
     <ApplicationIcon>Images\Kinect.ico</ApplicationIcon>
   </PropertyGroup>
-  <PropertyGroup>
-    <RunPostBuildEvent>OnBuildSuccess</RunPostBuildEvent>
-  </PropertyGroup>
   <ItemGroup>
     <Reference Include="Microsoft.Kinect">
       <HintPath>$(KINECTSDK20_DIR)Assemblies\Microsoft.Kinect.dll</HintPath>
-    </Reference>
-    <Reference Include="Microsoft.Kinect.VisualGestureBuilder">
-      <HintPath>$(KINECTSDK20_DIR)Redist\VGB\$(Platform)\Microsoft.Kinect.VisualGestureBuilder.dll</HintPath>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Data" />
@@ -102,8 +96,6 @@
     <Compile Include="Badges.cs" />
     <Compile Include="CalibrationPhase.cs" />
     <Compile Include="DemoRally.cs" />
-    <Compile Include="GestureDetector.cs" />
-    <Compile Include="GestureResultView.cs" />
     <Compile Include="HabitatAssembly.cs" />
     <Compile Include="InfoPages.cs" />
     <Compile Include="Invitation.cs" />
@@ -151,16 +143,8 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Kinect.ico" />
-    <Resource Include="Images\Logo.png" />
-    <Resource Include="Images\Status.png" />
-    <Resource Include="Images\NotSeated.png" />
-    <Resource Include="Images\NotTracked.png" />
-    <Resource Include="Images\Seated.png" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Database\Seated.gbd">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </Content>
     <Resource Include="Assemblies.xml" />
     <Resource Include="Images\Assemblies\*.png" />
     <Resource Include="Fonts\*.ttf" />
@@ -169,9 +153,6 @@
   </ItemGroup>
   <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <PropertyGroup>
-    <PostBuildEvent>xcopy "$(KINECTSDK20_DIR)Redist\VGB\$(Platform)\vgbtechs" "$(TargetDir)\vgbtechs" /S /R /Y /I</PostBuildEvent>
-  </PropertyGroup>
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
        Other similar extension points exist, see Microsoft.Common.targets.
   <Target Name="BeforeBuild">

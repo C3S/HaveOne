@@ -1217,7 +1217,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             try
             {
-                string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");
+                // beside the tournament: the program folder may not be writable once installed
+                string dir = Path.Combine(Tournament.Folder, "logs");
                 Directory.CreateDirectory(dir);
                 string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
                 this.GrabLogPath = Path.Combine(dir, "grab-" + stamp + ".csv");

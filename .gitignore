@@ -4,3 +4,5 @@ obj/
 *.user
 # QR codes of the congress badges: whoever has them can collect the badges
 /Images/Badges/*.svg
+# setups built with HaveOne.iss
+/Setup/

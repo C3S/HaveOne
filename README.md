@@ -67,6 +67,7 @@ Everything is kept in `Documents\HaveOne` (or the folder in the environment vari
 |---|---|
 | `matches.csv` | one line per finished match, written to the disk as soon as it is decided. May be corrected by hand while the app is not running. |
 | `matches-test.csv` | matches with simulated players (F1/F2), which do not count |
+| `logs\` | wire frame logs for development, until 26 December 2026 (see below) |
 | `badges\teilgenommen.png`, `badges\gewinner.png` | pictures of the QR codes; not in the repository, because whoever has the codes can collect the badges. Read when the app starts. |
 
 The rules are constants in `Tournament.cs`, the display times in `PongPhase.cs` and `TeamSelectionPhase.cs`.
@@ -79,7 +80,18 @@ The congress is bilingual, so is the installation. Every text on the screen exis
 
 Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. The texts are in `InfoPages.cs`.
 
-What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` next to the program) are written no more from 27 December 2026 on (`TelemetryEnds` in `KinectBodyView.cs`); a log that is open at midnight is closed then.
+What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` in the data folder) are written no more from 27 December 2026 on (`TelemetryEnds` in `KinectBodyView.cs`); a log that is open at midnight is closed then.
+
+## Setup
+
+`HaveOne.iss` (Inno Setup 6) packs the Release|x64 build into `Setup\HaveOne-Setup-<version>.exe`, German and English. It needs the Kinect for Windows SDK 2.0 on the build machine, because it takes the Kinect for Windows Runtime 2.0 from there: the setup installs it if it is missing (HaveOne needs it even without a sensor). The pictures of the badges are not in the setup; they go into `Documents\HaveOne\badges`, which the setup creates.
+
+```powershell
+msbuild HaveOne.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" HaveOne.iss
+```
+
+The setup and `HaveOne.exe` are signed with the sign tool `winsdk10sha256` configured in the Inno Setup IDE (Tools > Configure Sign Tools). For a test without signing: `ISCC /DNoSign HaveOne.iss`.
 
 ## Architecture
 

@@ -5,8 +5,8 @@
 //
 // <Description>
 // This program tracks up to 6 people simultaneously.
-// The gesture detection of the SDK sample this is based on ("Seated", see GestureDetector) is not
-// used: its result was shown nowhere, but it cost computing time for every tracked person.
+// The gesture detection of the SDK sample this is based on (Visual Gesture Builder, "Seated") has
+// been removed: its result was shown nowhere, but it cost computing time for every tracked person.
 // </Description>
 //----------------------------------------------------------------------------------------------------
 
