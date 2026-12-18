@@ -2,9 +2,14 @@ bin/
 obj/
 .vs/
 *.user
-# build with HaveOne.Wine.csproj (.NET SDK, for Wine)
+# builds with HaveOne.Wine.csproj and HaveOne.Demo.csproj (.NET SDK, for Wine)
 bin-wine/
 obj-wine/
+bin-demo/
+obj-demo/
+# the packed demo for Linux, built by Demo/build.sh
+/Demo/out/
+/Demo/*.tar.gz
 # QR codes of the congress badges: whoever has them can collect the badges
 /Images/Badges/*.svg
 # setups built with HaveOne.iss

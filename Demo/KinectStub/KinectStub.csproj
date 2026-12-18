@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Builds the stand-in for Microsoft.Kinect.dll; see KinectStub.cs and Demo\README.md.
+    The assembly has to be called Microsoft.Kinect, because that is what the app's code
+    refers to.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Microsoft.Kinect</AssemblyName>
+    <RootNamespace>Microsoft.Kinect</RootNamespace>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <LangVersion>7.3</LangVersion>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Product>Stand-in for the Kinect SDK 2.0, no sensor support</Product>
+  </PropertyGroup>
+
+</Project>
