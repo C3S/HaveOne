@@ -16,8 +16,9 @@
 //           Hold the mouse above the head for a moment to become player 2.
 //           Only one of the two can be moved with the mouse at a time.
 // While the court is calibrated (phase 2), the bot stands on its side with its arms stretched
-// out; with the mouse, the mouse moves the whole body sideways and the left button stretches
-// out the arms. In the game (phase 3), the bot goes for the ball with the hand on whose side it
+// out; with the mouse, the mouse moves the whole body sideways, moving it up raises the arms
+// sideways (from hanging down to straight up), moving it down lowers them, and the left button
+// stretches them out at once. In the game (phase 3), the bot goes for the ball with the hand on whose side it
 // comes, not perfectly; where its arm is too short, it steps aside or bends its knees;
 // with the mouse, the mouse is the right hand in the player's end of the box: left/right moves
 // it across, as seen on the screen, up/down changes its height.
@@ -82,6 +83,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private Point mouse;
         private bool mouseDown;
         private bool mouseInside;
+        private double armAngle;                     // during the calibration with the mouse: 0 = arms down, pi/2 = out, pi = up
+        private double armMouseY;                    // mouse height at the last calibration frame
+        private bool calibrating;                    // CourtJoints was called for the calibration in this frame
+        private bool wasCalibrating;                 // and in the previous one
         private double courtX;
         private double courtRaise;                   // up or down to the level of the real player, meters
         private readonly Point3D[] courtHands = new Point3D[2];   // 0 = playing hand, 1 = the other one
@@ -180,6 +185,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             this.Confidence = TrackingConfidence.High;
             dt = Math.Max(0, Math.Min(0.1, dt));
+            this.wasCalibrating = this.calibrating;
+            this.calibrating = false;
 
             if (this.Mode == SimMode.Mouse)
             {
@@ -629,7 +636,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             dt = Math.Max(0, Math.Min(0.1, dt));
             if (game != null && player >= 0)
             {
-                Dictionary<JointType, Joint> joints = this.StandingJoints(false);
+                Dictionary<JointType, Joint> joints = this.StandingJoints(0);
                 this.MoveCourtHands(dt, game, player, joints);
                 return joints;
             }
@@ -639,7 +646,28 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                                                      : this.side * CourtPlace;
             double way = CourtWalkSpeed * dt;
             this.courtX += Math.Max(-way, Math.Min(way, goal - this.courtX));
-            return this.StandingJoints(this.Mode == SimMode.Bot || this.mouseDown);
+            this.MoveArmsWithMouse();
+            return this.StandingJoints(this.Mode == SimMode.Bot || this.mouseDown ? Math.PI / 2 : this.armAngle);
+        }
+
+        /// <summary>
+        /// Mouse movement, in depth space units, that raises the arms from hanging down to stretched out
+        /// </summary>
+        private const double ArmRaiseUnits = 140;
+
+        /// <summary>
+        /// During the calibration with the mouse: moving the mouse up raises the arms, moving it down
+        /// lowers them. They hang down when the calibration begins.
+        /// </summary>
+        private void MoveArmsWithMouse()
+        {
+            if (!this.wasCalibrating)
+                this.armAngle = 0;
+            else
+                this.armAngle = Math.Max(0, Math.Min(Math.PI, this.armAngle + (this.armMouseY - this.mouse.Y) * Math.PI / 2 / ArmRaiseUnits));
+
+            this.armMouseY = this.mouse.Y;
+            this.calibrating = true;
         }
 
         /// <summary>
@@ -814,7 +842,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             return nearFirst == this.side > 0 ? x : 1 - x;
         }
 
-        private Dictionary<JointType, Joint> StandingJoints(bool armsOut)
+        /// <param name="armAngle">of both arms, raised sideways: 0 = hanging down, pi/2 = stretched out, pi = straight up</param>
+        private Dictionary<JointType, Joint> StandingJoints(double armAngle)
         {
             var j = new Dictionary<JointType, Joint>();
             Action<JointType, double, double, double> add = (type, x, y, z) => j[this.Own(type)] = new Joint
@@ -829,23 +858,25 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             add(JointType.SpineShoulder, 0, 0.48, 0);
             add(JointType.SpineMid, 0, 0.2, 0);
             add(JointType.SpineBase, 0, -0.1, 0);
-            this.AddSide(add, armsOut, -1, JointType.ShoulderRight, JointType.ElbowRight, JointType.WristRight, JointType.HandRight, JointType.HandTipRight,
+            this.AddSide(add, armAngle, -1, JointType.ShoulderRight, JointType.ElbowRight, JointType.WristRight, JointType.HandRight, JointType.HandTipRight,
                          JointType.ThumbRight, JointType.HipRight, JointType.KneeRight, JointType.AnkleRight, JointType.FootRight);
-            this.AddSide(add, armsOut, 1, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft,
+            this.AddSide(add, armAngle, 1, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft,
                          JointType.ThumbLeft, JointType.HipLeft, JointType.KneeLeft, JointType.AnkleLeft, JointType.FootLeft);
             return j;
         }
 
-        private void AddSide(Action<JointType, double, double, double> add, bool armOut, int side, JointType shoulder, JointType elbow, JointType wrist,
+        private void AddSide(Action<JointType, double, double, double> add, double armAngle, int side, JointType shoulder, JointType elbow, JointType wrist,
                              JointType hand, JointType tip, JointType thumb, JointType hip, JointType knee, JointType ankle, JointType foot)
         {
             const double ShoulderY = 0.44, ShoulderZ = 0.18;
             double[] reach = { 0.28, 0.53, 0.61, 0.69 };
             JointType[] arm = { elbow, wrist, hand, tip };
             add(shoulder, 0, ShoulderY, side * ShoulderZ);
+            double down = Math.Cos(armAngle), aside = Math.Sin(armAngle);
+            const double Hanging = 0.04;    // a hanging arm is a bit away from the body
             for (int i = 0; i < arm.Length; i++)
-                add(arm[i], 0, armOut ? ShoulderY : ShoulderY - reach[i], side * (armOut ? ShoulderZ + reach[i] : ShoulderZ + 0.04));
-            add(thumb, -0.04, armOut ? ShoulderY : ShoulderY - reach[2], side * (armOut ? ShoulderZ + reach[2] : ShoulderZ + 0.04));
+                add(arm[i], 0, ShoulderY - reach[i] * down, side * (ShoulderZ + Hanging * Math.Max(0, down) + reach[i] * aside));
+            add(thumb, -0.04, ShoulderY - reach[2] * down, side * (ShoulderZ + Hanging * Math.Max(0, down) + reach[2] * aside));
             add(hip, 0, -0.12, side * 0.1);
             add(knee, -0.02, KneeY, side * 0.1);
             add(ankle, 0, -0.9, side * 0.1);
