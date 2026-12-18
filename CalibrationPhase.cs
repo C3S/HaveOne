@@ -171,8 +171,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double StepBackAfter = 4;          // seconds without success
         private const double StepBackAtSide = 1.5;       // ... in which somebody was at the left or right edge this long
         private const double StepBackRoom = 0.5;         // meters: only if they can still step back that far
-        private const string StepBackHint = "Versucht mal, ein bisschen weiter von der Anzeige wegzutreten – dann habt ihr mehr Platz, "
-                                          + "ohne dass eure Arme aus dem Sichtfeld des Sensors ragen!";
+        private static readonly string StepBackHint = Lang.Pair(
+            "Versucht mal, ein bisschen weiter von der Anzeige wegzutreten – dann habt ihr mehr Platz, "
+            + "ohne dass eure Arme aus dem Sichtfeld des Sensors ragen!",
+            "Try to step back from the screen a bit – then you have more room "
+            + "without your arms sticking out of the sensor's view!");
 
         private enum Edge { None, Left, Right, Near, Far }
 
@@ -338,7 +341,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (int p = 0; p < 2; p++)
             {
                 if (players[p].Joints == null || players[p].Joints[JointType.SpineMid].TrackingState == TrackingState.NotTracked)
-                    missing = missing == null ? "Spieler " + (p + 1) + " ist nicht zu sehen" : "Stellt euch vor die Kamera";
+                    missing = missing == null ? Lang.Pair("Spieler " + (p + 1) + " ist nicht zu sehen", "Player " + (p + 1) + " cannot be seen")
+                                              : Lang.Pair("Stellt euch vor die Kamera", "Step in front of the camera");
             }
 
             if (missing != null)
@@ -382,34 +386,34 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 switch (edges[p])
                 {
                     case Edge.Left:
-                        note[p] = tooClose ? "Zu nah am Rand" : "Zu nah am Rand:\nzur Mitte →";
+                        note[p] = tooClose ? Lang.Pair("Zu nah am Rand", "Too close to the edge") : Lang.Pair("Zu nah am Rand:\nzur Mitte →", "Too close to the edge:\nto the middle →");
                         break;
                     case Edge.Right:
-                        note[p] = tooClose ? "Zu nah am Rand" : "Zu nah am Rand:\n← zur Mitte";
+                        note[p] = tooClose ? Lang.Pair("Zu nah am Rand", "Too close to the edge") : Lang.Pair("Zu nah am Rand:\n← zur Mitte", "Too close to the edge:\n← to the middle");
                         break;
                     case Edge.Near:
-                        note[p] = "Zu nah an der Kamera:\ngeh zurück";
+                        note[p] = Lang.Pair("Zu nah an der Kamera:\ngeh zurück", "Too close to the camera:\nstep back");
                         break;
                     case Edge.Far:
-                        note[p] = "Zu weit von der Kamera:\nkomm nach vorn";
+                        note[p] = Lang.Pair("Zu weit von der Kamera:\nkomm nach vorn", "Too far from the camera:\ncome closer");
                         break;
                     default:
-                        note[p] = stretched[p] ? "" : "Arme ausstrecken";
+                        note[p] = stretched[p] ? "" : Lang.Pair("Arme ausstrecken", "Stretch your arms out");
                         break;
                 }
             }
 
             // moving apart would lead out of the picture: it is wider further back
             if (tooClose && atSide)
-                return "Geht beide weiter von der Kamera weg und dann weiter auseinander";
+                return Lang.Pair("Geht beide weiter von der Kamera weg und dann weiter auseinander", "Both step further back from the camera, then further apart");
             if (tooClose)
-                return "Geht weiter auseinander";
+                return Lang.Pair("Geht weiter auseinander", "Step further apart");
             if (tooFar)
-                return "Kommt näher zusammen";
+                return Lang.Pair("Kommt näher zusammen", "Come closer together");
             if (edges[0] != Edge.None || edges[1] != Edge.None)
-                return "Ihr müsst beide ganz im Bild sein";
+                return Lang.Pair("Ihr müsst beide ganz im Bild sein", "You both have to be fully in the picture");
             if (!stretched[0] || !stretched[1])
-                return "Stellt euch gegenüber auf und streckt die Arme aus";
+                return Lang.Pair("Stellt euch gegenüber auf und streckt die Arme aus", "Stand facing each other and stretch your arms out");
             return null;
         }
 
@@ -496,7 +500,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private void Show(string main, string[] note, double dt)
         {
-            main = main ?? "So stehen bleiben!";
+            main = main ?? Lang.Pair("So stehen bleiben!", "Stay like that!");
             string key = main + "|" + note[0] + "|" + note[1];
             if (key == this.message + "|" + this.notes[0] + "|" + this.notes[1])
             {
@@ -585,16 +589,18 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (this.Court != null)
             {
                 this.DrawCourt(dc, players);
-                this.DrawCentered(dc, "SPIELFELD STEHT!", Neon.Heading, 19, Neon.Green, 4, true);
-                string size = string.Format(CultureInfo.GetCultureInfo("de-DE"), "{0:F2} m lang, {1:F2} m breit, {2:F2} m hoch",
-                                            this.Court.Length, this.Court.Width, this.Court.Height);
+                this.DrawCentered(dc, Lang.Pair("SPIELFELD STEHT!", "COURT IS READY!"), Neon.Heading, 19, Neon.Green, 4, true);
+                string size = Lang.Pair(string.Format(CultureInfo.GetCultureInfo("de-DE"), "{0:F2} m lang, {1:F2} m breit, {2:F2} m hoch",
+                                                      this.Court.Length, this.Court.Width, this.Court.Height),
+                                        string.Format(CultureInfo.GetCultureInfo("en-GB"), "{0:F2} m long, {1:F2} m wide, {2:F2} m high",
+                                                      this.Court.Length, this.Court.Width, this.Court.Height));
                 this.DrawCentered(dc, size, Neon.Body, 13, Neon.White, 30, false);
                 int rest = (int)Math.Ceiling(Math.Max(0, DoneSeconds - this.doneSeconds));
-                this.DrawCentered(dc, "Das Spiel beginnt in " + rest + " s", Neon.Body, 11, Neon.WithAlpha(Neon.White, 200), this.height - 26, false);
+                this.DrawCentered(dc, Lang.Concat(Lang.Pair("Das Spiel beginnt in ", "The game starts in "), rest, " s"), Neon.Body, 11, Neon.WithAlpha(Neon.White, 200), this.height - 26, false);
                 return;
             }
 
-            this.DrawCentered(dc, "SPIELFELD EINRICHTEN", Neon.Heading, 12, Neon.Green, 6, true);
+            this.DrawCentered(dc, Lang.Pair("SPIELFELD EINRICHTEN", "SETTING UP THE COURT"), Neon.Heading, 12, Neon.Green, 6, true);
             bool right = this.samples > 0;
             double bottom = this.DrawCentered(dc, this.message, Neon.Heading, 20, right ? Neon.Green : Neon.White, 24, true);
 
@@ -618,8 +624,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (this.distance > 0 && this.LargerSpan > 0)
             {
-                string numbers = string.Format(CultureInfo.GetCultureInfo("de-DE"), "Abstand {0:F2} m, richtig sind {1:F2} bis {2:F2} m",
-                                               this.distance, MinDistance, MaxDistanceFactor * this.LargerSpan);
+                string numbers = Lang.Pair(string.Format(CultureInfo.GetCultureInfo("de-DE"), "Abstand {0:F2} m, richtig sind {1:F2} bis {2:F2} m",
+                                                         this.distance, MinDistance, MaxDistanceFactor * this.LargerSpan),
+                                           string.Format(CultureInfo.GetCultureInfo("en-GB"), "Distance {0:F2} m, right is {1:F2} to {2:F2} m",
+                                                         this.distance, MinDistance, MaxDistanceFactor * this.LargerSpan));
                 this.DrawCentered(dc, numbers, Neon.Body, 12, Neon.WithAlpha(Neon.White, 220), this.height - 27, false);
             }
         }
@@ -639,7 +647,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 bool leftHalf = (p == 0) != swapped;
                 double min = leftHalf ? 6 : this.width / 2 + 3, max = leftHalf ? this.width / 2 - 3 - NoteWidth : this.width - 6 - NoteWidth;
                 double x = Math.Max(min, Math.Min(max, this.screenX[p] - NoteWidth / 2));
-                var text = Neon.Text("SPIELER " + (p + 1) + "\n" + this.notes[p], Neon.Heading, 14, players[p].Color, NoteWidth, TextAlignment.Center);
+                var text = Neon.Text(Lang.Concat(Lang.Pair("SPIELER ", "PLAYER "), p + 1, "\n", this.notes[p]), Neon.Heading, 14, players[p].Color, NoteWidth, TextAlignment.Center);
                 double y = this.height - 34 - text.Height;
                 dc.DrawRectangle(Neon.Brush(Colors.Black, 170), null, new Rect(x, y - 2, NoteWidth, text.Height + 4));
                 Neon.DrawText(dc, text, new Point(x, y), players[p].Color);

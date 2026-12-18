@@ -36,10 +36,22 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double BubbleGap = 38;          // between the middle of the head and the bubble, beside it
         private const double BubbleFollow = 0.25;     // part of the way to the head per frame, against jitter
 
-        private static readonly string[] NextQuestions = { "... oder Du vielleicht?", "... oder etwa Du?", "... oder Du da?" };
+        // German and English with the same number of lines, see Draw
+        private static readonly string[] NextQuestions =
+        {
+            Lang.Pair("... oder Du vielleicht?\nDann hebe einen Arm.", "... or maybe you?\nThen raise an arm."),
+            Lang.Pair("... oder etwa Du?\nDann hebe einen Arm.", "... or you, perhaps?\nThen raise an arm."),
+            Lang.Pair("... oder Du da?\nDann hebe einen Arm.", "... or you there?\nThen raise an arm.")
+        };
 
-        private const string AgainBoth = "Möchtet Ihr noch mal\nfür ein anderes Team\nantreten?\nDann hebt einen Arm.";
-        private const string AgainOne = "Möchtest Du noch mal\nfür ein anderes Team\nantreten?\nDann hebe einen Arm.";
+        private static readonly string FirstQuestion = Lang.Pair("Möchtest Du es\nauch mal versuchen?\nDann hebe einen Arm.",
+                                                                 "Would you like\nto give it a try?\nThen raise an arm.");
+
+        private static readonly string AgainBoth = Lang.Pair("Möchtet Ihr noch mal\nfür ein anderes Team\nantreten?\nDann hebt einen Arm.",
+                                                             "Would you like\nto play again\nfor another team?\nThen raise an arm.");
+
+        private static readonly string AgainOne = Lang.Pair("Möchtest Du noch mal\nfür ein anderes Team\nantreten?\nDann hebe einen Arm.",
+                                                            "Would you like\nto play again\nfor another team?\nThen raise an arm.");
 
         private enum Stage { Off, Spectators, FormerPlayers }
 
@@ -139,9 +151,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             // "... or you?" only makes sense after somebody who did not want to
             if (this.asked.Count == 0 || freePlaces < 2)
-                this.question = "Möchtest Du es\nauch mal versuchen?\nDann hebe einen Arm.";
+                this.question = FirstQuestion;
             else
-                this.question = NextQuestions[this.nextQuestion++ % NextQuestions.Length] + "\nDann hebe einen Arm.";
+                this.question = NextQuestions[this.nextQuestion++ % NextQuestions.Length];
 
             this.asked.Add(id);
             this.addressed.Clear();
@@ -187,7 +199,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (!this.IsActive || this.question.Length == 0)
                 return;
 
-            double size = !large ? 12 : this.question.Split('\n').Length > 3 ? 25 : 33;
+            double size = !large ? 12 : Lang.German(this.question).Split('\n').Length > 3 ? 25 : 33;
             this.DrawQuestion(dc, area, size, Neon.Idle);
 
             // white on top, more or less visible: two fixed colors can be kept, a changing one could not (see Neon.Text)

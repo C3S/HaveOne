@@ -8,7 +8,8 @@
   logo  : image path inside the project (Build Action: Resource), square PNG
   url   : website, if known
   info  : short description, written for the installation (own wording, based on the
-          assemblies' self-descriptions in the 39C3 hub and their websites)
+          assemblies' self-descriptions in the 39C3 hub and their websites); German, and
+          the same in English with lang="en"
 
   Entries with an empty <info/> still need a text; their logos are generated text badges.
 -->
@@ -16,90 +17,112 @@
   <assembly id="c3s" short="C3S" logo="Images/Assemblies/c3s.png" url="https://www.c3s.cc">
     <name>Cultural Commons Collecting Society</name>
     <info>Die C3S baut eine europäische Verwertungsgesellschaft für Musikschaffende auf. Sie soll Werke auch dann vertreten, wenn sie unter freien Lizenzen wie Creative Commons stehen.</info>
+    <info lang="en">C3S is building a European collecting society for musicians. It is meant to represent works even when they are published under free licenses such as Creative Commons.</info>
   </assembly>
   <assembly id="fiff" short="FIfF" logo="Images/Assemblies/fiff.png" url="https://www.fiff.de">
     <name>Forum InformatikerInnen für Frieden und gesellschaftliche Verantwortung</name>
     <info>Im FIfF schließen sich kritische Fachleute der Informatik zusammen. Sie fragen nach den Folgen ihrer Arbeit, warnen vor Fehlentwicklungen wie Überwachung und Militarisierung und entwickeln eigene Vorschläge.</info>
+    <info lang="en">FIfF brings together critical computer scientists. They ask about the consequences of their work, warn against developments such as surveillance and militarization, and come up with proposals of their own.</info>
   </assembly>
   <assembly id="freifunk_openwrt" short="Freifunk" logo="Images/Assemblies/freifunk_openwrt.png" url="https://freifunk.net">
     <name>Freifunk &amp; OpenWrt</name>
     <info>Freifunk baut freie, nichtkommerzielle Funknetze aus vielen lokalen Routern, die sich zu einem offenen Netz verbinden. OpenWrt ist das freie Router-Betriebssystem, auf dem viele dieser Knoten laufen.</info>
+    <info lang="en">Freifunk builds free, non-commercial wireless networks out of many local routers that join into one open network. OpenWrt is the free router operating system that many of these nodes run on.</info>
   </assembly>
   <assembly id="amnesty" short="Amnesty" logo="Images/Assemblies/amnesty.png" url="https://amnesty-digital.de">
     <name>Amnesty International – Menschenrechte im digitalen Zeitalter</name>
     <info>Amnesty International setzt sich weltweit für die Menschenrechte ein. Die ehrenamtliche Expert*innengruppe beschäftigt sich mit Menschenrechtsfragen der Digitalisierung, mit Vorträgen, Lobbyarbeit und Kampagnen.</info>
+    <info lang="en">Amnesty International stands up for human rights worldwide. Its volunteer expert group deals with the human rights questions of digitalization, with talks, lobbying and campaigns.</info>
   </assembly>
   <assembly id="bundjugend" short="BUNDjugend" logo="Images/Assemblies/bundjugend.png" url="https://www.bundjugend.de">
     <name>BUNDjugend</name>
     <info>Die BUNDjugend ist der Jugendverband des BUND. Sie verbindet praktischen Natur- und Umweltschutz mit Klimagerechtigkeit und stellt dabei auch soziale und Machtfragen.</info>
+    <info lang="en">BUNDjugend is the youth organization of BUND (Friends of the Earth Germany). It combines practical nature and environmental protection with climate justice, and raises questions of social justice and power along the way.</info>
   </assembly>
   <assembly id="cadus" short="CADUS" logo="Images/Assemblies/cadus.png" url="https://www.cadus.org">
     <name>CADUS</name>
     <info>CADUS ist eine humanitäre Hilfsorganisation aus Berlin an der Schnittstelle von Medizin, Technik, Bildung und Solidarität. Sie leistet Nothilfe in Krisengebieten und setzt dabei auf offene, reparierbare Technik.</info>
+    <info lang="en">CADUS is a humanitarian aid organization from Berlin where medicine, technology, education and solidarity meet. It provides emergency relief in crisis areas and relies on open, repairable technology.</info>
   </assembly>
   <assembly id="computerwerk" short="Computerwerk" logo="Images/Assemblies/computerwerk.png" url="https://computerwerk.org">
     <name>Computerwerk Darmstadt e.V.</name>
     <info>Das Computerwerk arbeitet gebrauchte Computer auf und gibt sie an Menschen und gemeinnützige Organisationen weiter, die sich keine leisten können. So verbindet der Verein digitale Teilhabe mit Ressourcenschonung.</info>
+    <info lang="en">Computerwerk refurbishes used computers and passes them on to people and non-profit organizations who cannot afford one. That way, the association combines digital participation with saving resources.</info>
   </assembly>
   <assembly id="curious_community_labs" short="CCL" logo="Images/Assemblies/curious_community_labs.png" url="https://curious.bio">
     <name>Curious Community Labs e.V.</name>
     <info>Die Curious Community Labs sind ein offenes Biologie- und Techniklabor in Hamburg, eine Art FabLab für Biologie. Fachleute und Neugierige forschen hier gemeinsam nach dem Prinzip Open Science.</info>
+    <info lang="en">Curious Community Labs is an open biology and technology lab in Hamburg, a kind of FabLab for biology. Experts and curious people do research together here, following the principle of open science.</info>
   </assembly>
   <assembly id="dhall" short="DHall" logo="Images/Assemblies/dhall.png" url="">
     <name>DHall – Digital Humanities for All</name>
     <info>Digital Humanities erforschen Literatur, Geschichte, Sprache, Kunst und Musik mit digitalen Methoden. DHall will diese Wissenschaft offener, zugänglicher und digital souveräner machen.</info>
+    <info lang="en">Digital humanities study literature, history, language, art and music with digital methods. DHall wants to make this science more open, more accessible and more digitally sovereign.</info>
   </assembly>
   <assembly id="edri_tor" short="EDRi &amp; Tor" logo="Images/Assemblies/edri_tor.png" url="https://edri.org">
     <name>EDRi &amp; Tor Project</name>
     <info>European Digital Rights ist ein Netzwerk von Bürgerrechtsorganisationen, das sich in Europa für Grundrechte im digitalen Raum einsetzt. Das Tor Project entwickelt freie Software für anonyme, zensurresistente Kommunikation.</info>
+    <info lang="en">European Digital Rights is a network of civil rights organizations that stands up for fundamental rights in the digital space in Europe. The Tor Project develops free software for anonymous, censorship-resistant communication.</info>
   </assembly>
   <assembly id="fsfe" short="FSFE" logo="Images/Assemblies/fsfe.png" url="https://fsfe.org">
     <name>Free Software Foundation Europe</name>
     <info>Die FSFE ist ein gemeinnütziger Verein, der Menschen darin bestärkt, die Kontrolle über ihre Technik zu behalten. Sie setzt sich in Politik und Gesellschaft für Freie Software ein.</info>
+    <info lang="en">FSFE is a non-profit association that empowers people to stay in control of their technology. It advocates for free software in politics and society.</info>
   </assembly>
   <assembly id="flosh" short="FLOSH" logo="Images/Assemblies/flosh.png" url="">
     <name>Free/Libre and Open Source Hardware</name>
     <info>Die FLOSH-Assembly ist ein Treffpunkt rund um freie und offene Hardware. Themen sind etwa Energiesysteme aus offenen Komponenten, offene Fertigungsmaschinen und kreislauffähige Produktion.</info>
+    <info lang="en">The FLOSH assembly is a meeting point for free and open hardware. Topics include energy systems made from open components, open manufacturing machines and circular production.</info>
   </assembly>
   <assembly id="fluechtlingsrat_lsa" short="Flüchtlingsrat LSA" logo="Images/Assemblies/fluechtlingsrat_lsa.png" url="https://www.fluechtlingsrat-lsa.de">
     <name>Flüchtlingsrat Sachsen-Anhalt e.V.</name>
     <info>Der Flüchtlingsrat Sachsen-Anhalt berät und unterstützt Geflüchtete und ihre Unterstützer*innen. Er setzt sich für faire Asylverfahren und sichere Bleibeperspektiven ein.</info>
+    <info lang="en">The refugee council of Saxony-Anhalt advises and supports refugees and the people who help them. It campaigns for fair asylum procedures and secure prospects of staying.</info>
   </assembly>
   <assembly id="gesellschaft_fuer_informatik" short="GI" logo="Images/Assemblies/gesellschaft_fuer_informatik.png" url="https://gi.de">
     <name>Gesellschaft für Informatik e.V.</name>
     <info>Die GI ist die größte Fachgesellschaft für Informatik im deutschsprachigen Raum. Sie vernetzt Menschen aus Forschung, Praxis und Lehre und mischt sich in gesellschaftliche Debatten ein.</info>
+    <info lang="en">GI is the largest professional society for computer science in the German-speaking countries. It connects people from research, practice and teaching, and takes part in public debates.</info>
   </assembly>
   <assembly id="interventionistische_linke" short="IL" logo="Images/Assemblies/interventionistische_linke.png" url="https://interventionistische-linke.org">
     <name>Interventionistische Linke</name>
     <info>Die IL ist ein bundesweiter Zusammenschluss linker Gruppen. Sie organisiert Proteste und Kampagnen, etwa für Klimagerechtigkeit, bezahlbares Wohnen und gegen Rechts, oft mit Mitteln des zivilen Ungehorsams.</info>
+    <info lang="en">IL is a nationwide alliance of left-wing groups. It organizes protests and campaigns, for example for climate justice and affordable housing and against the far right, often by means of civil disobedience.</info>
   </assembly>
   <assembly id="konzeptwerk" short="Konzeptwerk" logo="Images/Assemblies/konzeptwerk.png" url="https://konzeptwerk-neue-oekonomie.org">
     <name>Konzeptwerk Neue Ökonomie</name>
     <info>Das Konzeptwerk in Leipzig arbeitet an einer sozialen und ökologischen Wirtschaft jenseits des Wachstumszwangs. Es verbindet Bildungsarbeit, Forschung und Bewegung.</info>
+    <info lang="en">Konzeptwerk in Leipzig works towards a social and ecological economy beyond the compulsion to grow. It combines education, research and social movements.</info>
   </assembly>
   <assembly id="migranos" short="Migranos" logo="Images/Assemblies/migranos.png" url="https://migranos-movement.de">
     <name>Migranos</name>
     <info>Migranos sind Menschen mit unterschiedlichen Erfahrungen in Ostdeutschland. Sie sprechen über Rassismus bei Behörden, im Job und im Alltag und geben Betroffenen eine Stimme.</info>
+    <info lang="en">Migranos are people with different experiences in eastern Germany. They talk about racism at public offices, at work and in everyday life, and give a voice to those affected.</info>
   </assembly>
   <assembly id="open_source_gardens" short="OS Gardens" logo="Images/Assemblies/open_source_gardens.png" url="">
     <name>Open Source Gardens – Seed Exchange</name>
     <info>Hier wird Open-Source-Saatgut vermehrt und geteilt. Sorten unter freier Lizenz bleiben Gemeingut und können nicht privatisiert werden.</info>
+    <info lang="en">Open source seeds are grown and shared here. Varieties under a free license remain common property and cannot be privatized.</info>
   </assembly>
   <assembly id="pruef" short="PRÜF" logo="Images/Assemblies/pruef.png" url="https://pruef-demos.de">
     <name>PRÜF – Prüfung Rettet Übrigens Freiheit!</name>
     <info>Die Kampagne PRÜF fordert, dass das Bundesverfassungsgericht die Verfassungsmäßigkeit der AfD prüft. Dafür organisiert sie regelmäßig Demonstrationen in vielen Landeshauptstädten.</info>
+    <info lang="en">The PRÜF campaign demands that the Federal Constitutional Court examine whether the AfD party is constitutional. To that end, it regularly organizes demonstrations in many state capitals.</info>
   </assembly>
   <assembly id="qaul" short="qaul" logo="Images/Assemblies/qaul.png" url="https://qaul.net">
     <name>qaul – off-the-grid P2P mesh communication</name>
     <info>qaul ist eine freie Kommunikations-App, die ohne Internet auskommt. Geräte in der Nähe verbinden sich direkt per Funk zu einem Mesh-Netz, nützlich bei Netzausfällen oder Zensur.</info>
+    <info lang="en">qaul is a free messaging app that works without the internet. Nearby devices connect directly by radio to form a mesh network, useful during network outages or censorship.</info>
   </assembly>
   <assembly id="seawatch_civilmrcc" short="Sea-Watch" logo="Images/Assemblies/seawatch_civilmrcc.png" url="https://sea-watch.org">
     <name>Sea-Watch &amp; CivilMRCC</name>
     <info>Sea-Watch rettet Menschen in Seenot im Mittelmeer und beobachtet die Lage mit Schiffen und Flugzeugen. Das CivilMRCC koordiniert und dokumentiert als zivile Leitstelle Notfälle auf dem Mittelmeer.</info>
+    <info lang="en">Sea-Watch rescues people in distress in the Mediterranean and monitors the situation with ships and aircraft. CivilMRCC, a civil coordination center, coordinates and documents emergencies in the Mediterranean.</info>
   </assembly>
   <assembly id="searchwing" short="SearchWing" logo="Images/Assemblies/searchwing.png" url="https://searchwing.org">
     <name>SearchWing</name>
     <info>SearchWing entwickelt, baut und betreibt Drohnen für die zivile Seenotrettung. Die autonomen Flugzeuge starten direkt von Rettungsschiffen und suchen nach Booten in Not.</info>
+    <info lang="en">SearchWing develops, builds and operates drones for civil sea rescue. The autonomous planes take off directly from rescue ships and search for boats in distress.</info>
   </assembly>
 
   <!-- TODO: not identified yet; logos are text badges, info texts missing -->

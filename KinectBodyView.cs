@@ -294,6 +294,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public void UpdateBodyFrame(Body[] bodies, Vector4 floor)
         {
             this.frameNumber++;
+            if ((this.grabLog != null || this.frameLog != null) && !TelemetryAllowed)
+                this.CloseGrabLog();
 
             if (bodies == null)
             {
@@ -498,8 +500,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     Dictionary<JointType, Point> points = this.OnScreen(t.Item1.Joints, t.Item2);
                     this.DrawBody(Tracked(t.Item1), points, dc, color);
 
-                    // hands only while they can grab a logo
-                    if (players == null && this.phase.MayBrowse(t.Item1.TrackingId))
+                    // hands only while they can grab a logo or press a button
+                    if (players == null && (this.phase.MayBrowse(t.Item1.TrackingId) || this.phase.MayUseInfo(t.Item1.TrackingId)))
                     {
                         this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, points[JointType.HandLeft], color, dc);
                         this.DrawHand(t.Item1.TrackingId, t.Item1.HandRightState, false, points[JointType.HandRight], color, dc);
@@ -673,14 +675,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 if (this.Simulations[i].Active)
                 {
-                    label += (label.Length == 0 ? "SIMULATION (TEST-TURNIER): " : ", ") + "SPIELER " + (i + 1)
-                           + (this.Simulations[i].Mode == SimulatedPlayer.SimMode.Bot ? " BOT" : " MAUS") + " [F" + (i + 1) + "]";
+                    label = Lang.Concat(label, label.Length == 0 ? Lang.Pair("SIMULATION (TEST-TURNIER): ", "SIMULATION (TEST TOURNAMENT): ") : ", ",
+                                        Lang.Pair("SPIELER ", "PLAYER "), i + 1,
+                                        this.Simulations[i].Mode == SimulatedPlayer.SimMode.Bot ? " BOT" : Lang.Pair(" MAUS", " MOUSE"), " [F", i + 1, "]");
                 }
             }
 
             string problem = this.tournament.Problem ?? this.testTournament.Problem;
             if (problem != null)
-                label += (label.Length == 0 ? "" : " | ") + problem;
+                label = Lang.Concat(label, label.Length == 0 ? "" : " | ", problem);
 
             if (label.Length == 0)
                 return;
@@ -957,6 +960,21 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     grab.MustOpen = false;
             }
 
+            // buttons of the guide and the privacy statement: a fist presses, an open hand lights them up;
+            // the hand has to open before it presses again
+            if (grab.Target == null && this.phase.MayUseInfo(trackingId))
+            {
+                if (!closed)
+                {
+                    this.phase.InfoHandAt(handPosition);
+                }
+                else if (confidence == TrackingConfidence.High && !grab.MustOpen && this.phase.PressInfo(handPosition, now))
+                {
+                    grab.MustOpen = true;
+                    return;
+                }
+            }
+
             // a body that may no longer grab lets go
             if (!mayGrab)
             {
@@ -1121,6 +1139,19 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private StreamWriter grabLog = null;
         private StreamWriter frameLog = null;
+
+        /// <summary>
+        /// The logs record the wire frames of everybody in front of the sensor. They are a tool for
+        /// developing the app and are written no more from the first day of the congress on: then
+        /// the sensor is only used to recognize gestures and to control the game, see the privacy
+        /// statement in InfoPages. A log that is open at midnight is closed then.
+        /// </summary>
+        private static readonly DateTime TelemetryEnds = new DateTime(2026, 12, 27);
+
+        private static bool TelemetryAllowed
+        {
+            get { return DateTime.Now < TelemetryEnds; }
+        }
         private long frameNumber = 0;
 
         /// <summary>
@@ -1181,6 +1212,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private void OpenGrabLog()
         {
+            if (!TelemetryAllowed)
+                return;
+
             try
             {
                 string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");

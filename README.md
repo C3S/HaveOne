@@ -71,6 +71,16 @@ Everything is kept in `Documents\HaveOne` (or the folder in the environment vari
 
 The rules are constants in `Tournament.cs`, the display times in `PongPhase.cs` and `TeamSelectionPhase.cs`.
 
+## German and English
+
+The congress is bilingual, so is the installation. Every text on the screen exists in German and English (`Lang.Pair` in `Lang.cs`), and all of them fade to the other language at the same time: every 6 seconds, the info texts of the teams every 15 seconds. The English info texts are in `Assemblies.xml`, as `<info lang="en">` beside the German `<info>`.
+
+## Guide and privacy statement
+
+Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. The texts are in `InfoPages.cs`.
+
+What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` next to the program) are written no more from 27 December 2026 on (`TelemetryEnds` in `KinectBodyView.cs`); a log that is open at midnight is closed then.
+
 ## Architecture
 
 ```

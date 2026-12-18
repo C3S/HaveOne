@@ -70,10 +70,10 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             double width = showParticipant && showWinner ? area.Width / 2 : area.Width;
             if (showParticipant)
-                DrawOne(dc, this.participant, ParticipantFile, "TEILGENOMMEN", "für beide", Neon.White, new Rect(area.X, area.Y, width, area.Height));
+                DrawOne(dc, this.participant, ParticipantFile, Lang.Pair("TEILGENOMMEN", "TOOK PART"), Lang.Pair("für beide", "for both"), Neon.White, new Rect(area.X, area.Y, width, area.Height));
             if (showWinner)
             {
-                DrawOne(dc, this.winner, WinnerFile, "GEWONNEN", "nur für Spieler " + (winningPlayer + 1), winnerColor,
+                DrawOne(dc, this.winner, WinnerFile, Lang.Pair("GEWONNEN", "WON"), Lang.Concat(Lang.Pair("nur für Spieler ", "only for player "), winningPlayer + 1), winnerColor,
                         new Rect(area.Right - width, area.Y, width, area.Height));
             }
         }
@@ -92,7 +92,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             else
             {
                 Neon.Rectangle(dc, frame, Neon.Idle, 1);
-                var missing = Neon.Text("QR-Code fehlt:\nbadges\\" + file, Neon.Body, 8, Neon.Idle, size, TextAlignment.Center);
+                var missing = Neon.Text(Lang.Concat(Lang.Pair("QR-Code fehlt:", "QR code missing:"), "\nbadges\\", file), Neon.Body, 8, Neon.Idle, size, TextAlignment.Center);
                 Neon.DrawText(dc, missing, new Point(frame.X, frame.Y + (size - missing.Height) / 2), Neon.Idle, false);
             }
 

@@ -574,7 +574,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var highlights = new Dictionary<string, Color> { { this.teams[0].Id, this.colors[0] }, { this.teams[1].Id, this.colors[1] } };
                 dc.PushOpacity(opacity);
                 RankingTable.Draw(dc, this.width, this.height, this.standings, this.tournament.CurrentRound, highlights, this.isTest,
-                                  "Neue Teamauswahl in " + Countdown(RankingSeconds - this.stateSeconds) + " s");
+                                  Lang.Concat(Lang.Pair("Neue Teamauswahl in ", "New team selection in "), Countdown(RankingSeconds - this.stateSeconds), " s"));
                 dc.Pop();
                 return;
             }
@@ -589,41 +589,45 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (!this.visible[0] || !this.visible[1])
             {
-                string who = !this.visible[0] && !this.visible[1] ? "Stellt euch vor die Kamera" : "Spieler " + (this.visible[0] ? 2 : 1) + " ist nicht zu sehen";
-                this.DrawCentered(dc, "PAUSE\n" + who, 14, Neon.White, this.height * 0.38);
+                int missing = this.visible[0] ? 2 : 1;
+                string who = !this.visible[0] && !this.visible[1] ? Lang.Pair("Stellt euch vor die Kamera", "Step in front of the camera")
+                           : Lang.Pair("Spieler " + missing + " ist nicht zu sehen", "Player " + missing + " cannot be seen");
+                this.DrawCentered(dc, Lang.Concat("PAUSE\n", who), 14, Neon.White, this.height * 0.38);
             }
             else if (this.state == State.Countdown)
             {
                 int rest = (int)Math.Ceiling(Math.Max(0.01, CountdownSeconds - this.stateSeconds));
                 this.DrawCentered(dc, rest.ToString(CultureInfo.InvariantCulture), 60, Neon.Green, this.height * 0.3);
-                this.DrawCentered(dc, "Trefft den Ball mit den Händen!", 10, Neon.White, this.height * 0.3 + 80);
-                this.DrawCentered(dc, "Aufschlag: Spieler " + (this.server + 1), 10, players[this.server].Color, this.height * 0.3 + 98);
+                this.DrawCentered(dc, Lang.Pair("Trefft den Ball mit den Händen!", "Hit the ball with your hands!"), 10, Neon.White, this.height * 0.3 + 80);
+                this.DrawCentered(dc, Lang.Concat(Lang.Pair("Aufschlag: Spieler ", "Serve: player "), this.server + 1), 10, players[this.server].Color, this.height * 0.3 + 98);
             }
             else if (this.state == State.Serve)
             {
-                this.DrawCentered(dc, "AUFSCHLAG SPIELER " + (this.server + 1), 16, players[this.server].Color, this.height * 0.42);
+                this.DrawCentered(dc, Lang.Concat(Lang.Pair("AUFSCHLAG SPIELER ", "SERVE PLAYER "), this.server + 1), 16, players[this.server].Color, this.height * 0.42);
             }
             else if (this.state == State.Point)
             {
-                this.DrawCentered(dc, "PUNKT FÜR SPIELER " + (this.lastScorer + 1), 16, players[this.lastScorer].Color, this.height * 0.42);
+                this.DrawCentered(dc, Lang.Concat(Lang.Pair("PUNKT FÜR SPIELER ", "POINT FOR PLAYER "), this.lastScorer + 1), 16, players[this.lastScorer].Color, this.height * 0.42);
             }
 
             this.DrawEdgeHints(dc);
 
-            var leave = Neon.Text("Erster mit " + PointsToWin + " Punkten gewinnt. Beide Arme länger heben: aussteigen",
+            var leave = Neon.Text(Lang.Pair("Erster mit " + PointsToWin + " Punkten gewinnt. Beide Arme länger heben: aussteigen",
+                                            "First to " + PointsToWin + " points wins. Raise both arms for a while: leave"),
                                   Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.width, TextAlignment.Center);
             Neon.DrawText(dc, leave, new Point(0, this.height - 24), Neon.White, false);
         }
 
         private void DrawDemoTexts(DrawingContext dc)
         {
-            this.DrawCentered(dc, "SO GEHT 3D-PONG", 16, Neon.Green, 6);
-            this.DrawCentered(dc, "Trefft den Ball mit den Händen!", 9, Neon.White, 28);
+            this.DrawCentered(dc, Lang.Pair("SO GEHT 3D-PONG", "THIS IS 3D PONG"), 16, Neon.Green, 6);
+            this.DrawCentered(dc, Lang.Pair("Trefft den Ball mit den Händen!", "Hit the ball with your hands!"), 9, Neon.White, 28);
             if (this.state == State.Point)
-                this.DrawCentered(dc, "DANEBEN!", 22, Neon.White, this.height * 0.24);
-            this.DrawCentered(dc, "HEB EINEN ARM, UM ZU SPIELEN!", 16, Neon.Green, this.height * 0.46);
+                this.DrawCentered(dc, Lang.Pair("DANEBEN!", "MISSED!"), 22, Neon.White, this.height * 0.24);
+            this.DrawCentered(dc, Lang.Pair("HEB EINEN ARM, UM ZU SPIELEN!", "RAISE AN ARM TO PLAY!"), 16, Neon.Green, this.height * 0.46);
 
-            var join = Neon.Text("Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2",
+            var join = Neon.Text(Lang.Pair("Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2",
+                                           "Join in: raise your left arm = player 1, your right arm = player 2"),
                                  Neon.Body, 8, Neon.WithAlpha(Neon.White, 200), this.width, TextAlignment.Center);
             Neon.DrawText(dc, join, new Point(0, this.height - 24), Neon.White, false);
         }
@@ -765,7 +769,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 double logoX = onLeft ? 8 : this.width - 8 - LogoSize;
                 dc.DrawImage(this.teams[p].Logo, new Rect(logoX, 6, LogoSize, LogoSize));
                 double nameWidth = middle - 10 - ScoreWidth - LogoSize - 18;
-                var name = Neon.Text("SPIELER " + (p + 1) + "\n" + this.teams[p].ShortName.ToUpperInvariant(), Neon.Heading, 8, this.colors[p],
+                var name = Neon.Text(Lang.Concat(Lang.Pair("SPIELER ", "PLAYER "), p + 1, "\n", this.teams[p].ShortName.ToUpperInvariant()), Neon.Heading, 8, this.colors[p],
                                      nameWidth, onLeft ? TextAlignment.Left : TextAlignment.Right, LogoSize + 4);
                 Neon.DrawText(dc, name, new Point(onLeft ? logoX + LogoSize + 6 : logoX - 6 - nameWidth, 8), this.colors[p]);
             }
@@ -783,7 +787,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 if (this.edgeHintSeconds[p] <= 0 || !this.visible[p])
                     continue;
 
-                var hint = Neon.Text("SPIELER " + (p + 1) + ":\nGEH EIN STÜCK ZUR MITTE!", Neon.Heading, 10, this.colors[p], half - 24, TextAlignment.Center);
+                var hint = Neon.Text(Lang.Pair("SPIELER " + (p + 1) + ":\nGEH EIN STÜCK ZUR MITTE!", "PLAYER " + (p + 1) + ":\nMOVE A BIT TO THE MIDDLE!"), Neon.Heading, 10, this.colors[p], half - 24, TextAlignment.Center);
                 Neon.DrawText(dc, hint, new Point(p == left ? 12 : half + 12, 54), this.colors[p]);
             }
         }
@@ -805,7 +809,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             dc.DrawRectangle(Neon.Brush(Colors.Black, 235), null, box);
             Neon.Rectangle(dc, box, color, 1.6);
 
-            this.DrawCentered(dc, "SPIELER " + (winner + 1) + " GEWINNT!", 16, color, box.Y + 11);
+            this.DrawCentered(dc, Lang.Pair("SPIELER " + (winner + 1) + " GEWINNT!", "PLAYER " + (winner + 1) + " WINS!"), 16, color, box.Y + 11);
 
             double y = box.Y + 42;
             var left = new Rect(box.X + 14, y, 190, 0);
@@ -817,12 +821,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (this.ShowsBadge)
             {
-                var title = Neon.Text(this.showWinnerBadge ? "SCANNT EURE 40C3-BADGES!" : "SCANNT EUREN 40C3-BADGE!", Neon.Heading, 10, Neon.Green, box.Width, TextAlignment.Center);
+                var title = Neon.Text(this.showWinnerBadge ? Lang.Pair("SCANNT EURE 40C3-BADGES!", "SCAN YOUR 40C3 BADGES!")
+                                                           : Lang.Pair("SCANNT EURE 40C3-BADGE!", "SCAN YOUR 40C3 BADGE!"), Neon.Heading, 10, Neon.Green, box.Width, TextAlignment.Center);
                 Neon.DrawText(dc, title, new Point(box.X, y + 144), Neon.Green);
                 this.badges.Draw(dc, new Rect(box.X + 40, y + 162, box.Width - 80, 136), this.showParticipantBadge, this.showWinnerBadge, winner, color);
             }
 
-            var next = Neon.Text("Rangliste in " + Countdown(this.state == State.Over ? this.CeremonySeconds - this.stateSeconds : 0) + " s",
+            var next = Neon.Text(Lang.Concat(Lang.Pair("Rangliste in ", "Ranking in "), Countdown(this.state == State.Over ? this.CeremonySeconds - this.stateSeconds : 0), " s"),
                                  Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), box.Width, TextAlignment.Center);
             Neon.DrawText(dc, next, new Point(box.X, box.Bottom - 13), Neon.White, false);
         }
@@ -838,7 +843,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             int left = this.LeftPlayer();
             Color dim = Neon.WithAlpha(Neon.White, 170);
 
-            var title = Neon.Text("LETZTE SPIELE DIESER TEAMS", Neon.Heading, 8, Neon.Green, area.Width, TextAlignment.Center);
+            var title = Neon.Text(Lang.Pair("LETZTE SPIELE DIESER TEAMS", "LATEST MATCHES OF THESE TEAMS"), Neon.Heading, 8, Neon.Green, area.Width, TextAlignment.Center);
             Neon.DrawText(dc, title, new Point(area.X, y), Neon.Green);
             y += 16;
 
@@ -870,7 +875,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             double last = y + 16 + this.lastMatches.Count * RowHeight;
             dc.DrawLine(Neon.Pen(Neon.White, 0.6, 110), new Point(area.X, last), new Point(area.Right, last));
-            var label = Neon.Text("Punkte heute", Neon.Body, 8, Neon.White, DateWidth);
+            var label = Neon.Text(Lang.Pair("Punkte heute", "Points today"), Neon.Body, 8, Neon.White, DateWidth);
             Neon.DrawText(dc, label, new Point(area.X, last + 5), Neon.White, false);
         }
 

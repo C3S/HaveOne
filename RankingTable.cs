@@ -47,7 +47,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Color frame = isTest ? SimulatedPlayer.BodyColor : Neon.Green;
             Neon.Rectangle(dc, new Rect(3, 3, width - 6, height - 6), frame, 1.2);
 
-            string title = (isTest ? "TEST-RANGLISTE VOM " : "RANGLISTE VOM ") + round.ToString("d. MMMM", CultureInfo.GetCultureInfo("de-DE")).ToUpperInvariant();
+            string title = Lang.Pair((isTest ? "TEST-RANGLISTE VOM " : "RANGLISTE VOM ") + round.ToString("d. MMMM", CultureInfo.GetCultureInfo("de-DE")),
+                                     (isTest ? "TEST RANKING OF " : "RANKING OF ") + round.ToString("MMMM d", CultureInfo.GetCultureInfo("en-GB"))).ToUpperInvariant();
             var head = Neon.Text(title, Neon.Heading, 14, frame, width, TextAlignment.Center);
             Neon.DrawText(dc, head, new Point(0, 11), frame);
 
@@ -59,8 +60,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             const double RankX = 40, RankWidth = 34, LogoX = 84, NumberWidth = 62;
             double matchesX = width - 40 - NumberWidth, pointsX = matchesX - NumberWidth - 6;
             Color dim = Neon.WithAlpha(Neon.White, 170);
-            DrawCell(dc, "PUNKTE", 7, dim, pointsX, Top - 14, NumberWidth, TextAlignment.Right);
-            DrawCell(dc, "SPIELE", 7, dim, matchesX, Top - 14, NumberWidth, TextAlignment.Right);
+            DrawCell(dc, Lang.Pair("PUNKTE", "POINTS"), 7, dim, pointsX, Top - 14, NumberWidth, TextAlignment.Right);
+            DrawCell(dc, Lang.Pair("SPIELE", "MATCHES"), 7, dim, matchesX, Top - 14, NumberWidth, TextAlignment.Right);
 
             for (int i = 0; i < rows; i++)
             {
@@ -85,7 +86,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (isTest)
             {
-                var note = Neon.Text("Nur Testspiele mit Bots, sie zählen nicht für das Turnier", Neon.Body, 8, frame, width, TextAlignment.Center);
+                var note = Neon.Text(Lang.Pair("Nur Testspiele mit Bots, sie zählen nicht für das Turnier", "Only test matches with bots, they do not count for the tournament"), Neon.Body, 8, frame, width, TextAlignment.Center);
                 Neon.DrawText(dc, note, new Point(0, height - 36), frame, false);
             }
 

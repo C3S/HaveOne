@@ -138,7 +138,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 if (texts.Count >= MaxKeptTexts)
                     texts.Clear();
-                result = new NeonText(shape, c);
+
+                // German and English (see Lang): both parts, faded into each other when drawn
+                result = Lang.IsPair(text)
+                    ? new NeonText(shape, Text(Lang.German(text), face, size, c, maxWidth, align, maxHeight, trimming),
+                                   Text(Lang.English(text), face, size, c, maxWidth, align, maxHeight, trimming), Lang.IsSlow(text))
+                    : new NeonText(shape, c);
                 texts[key] = result;
             }
 
@@ -150,6 +155,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public static void DrawText(DrawingContext dc, NeonText t, Point origin, Color c, bool glow = true)
         {
+            if (t.German != null)
+            {
+                double english = Lang.EnglishPart(t.IsSlow);
+                if (english < 1)
+                    DrawPart(dc, t.German, origin, c, glow, 1 - english);
+                if (english > 0)
+                    DrawPart(dc, t.English, origin, c, glow, english);
+                return;
+            }
+
             var move = new TranslateTransform(origin.X, origin.Y);
             move.Freeze();
             dc.PushTransform(move);
@@ -170,6 +185,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             dc.DrawDrawing(t.Glyphs);
             dc.Pop();
+        }
+
+        private static void DrawPart(DrawingContext dc, NeonText part, Point origin, Color c, bool glow, double opacity)
+        {
+            if (opacity < 1)
+                dc.PushOpacity(opacity);
+            DrawText(dc, part, origin, c, glow);
+            if (opacity < 1)
+                dc.Pop();
         }
     }
 
@@ -230,6 +254,25 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.Glyphs = glyphs;
         }
 
+        /// <summary>
+        /// A text in German and English, see Lang; as high as the higher of the two
+        /// </summary>
+        public NeonText(Shape shape, NeonText german, NeonText english, bool slow)
+        {
+            this.Key = shape;
+            this.German = german;
+            this.English = english;
+            this.IsSlow = slow;
+            this.Height = Math.Max(german.Height, english.Height);
+        }
+
+        /// <summary> Both parts of a text in German and English, null for other texts </summary>
+        public NeonText German { get; private set; }
+
+        public NeonText English { get; private set; }
+
+        public bool IsSlow { get; private set; }
+
         public Shape Key { get; private set; }
 
         public double Height { get; private set; }
@@ -244,6 +287,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public ImageDrawing BuildGlow(Pen pen)
         {
+            if (this.text == null)
+                throw new InvalidOperationException("a text in two languages has a glow for each of them");
+
             const double PixelsPerUnit = 3;   // the scene is 424 units high; faint and soft, so enough for large screens, too
             var result = new ImageDrawing();
             Geometry outline = this.text.BuildGeometry(new Point());

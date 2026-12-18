@@ -120,7 +120,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 if (this.error != null)
                     return this.error;
-                return this.unreadableLines > 0 ? this.unreadableLines + " ZEILE(N) DER TURNIERDATEI NICHT LESBAR" : null;
+                return this.unreadableLines > 0 ? Lang.Concat(this.unreadableLines, Lang.Pair(" ZEILE(N) DER TURNIERDATEI NICHT LESBAR", " LINE(S) OF THE TOURNAMENT FILE UNREADABLE")) : null;
             }
         }
 
@@ -324,7 +324,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Debug.WriteLine("Tournament file: " + ex.Message);
-                this.error = this.isLoaded ? "TURNIERERGEBNISSE KÖNNEN NICHT GESPEICHERT WERDEN" : "TURNIERDATEI KANN NICHT GELESEN WERDEN";
+                this.error = this.isLoaded ? Lang.Pair("TURNIERERGEBNISSE KÖNNEN NICHT GESPEICHERT WERDEN", "TOURNAMENT RESULTS CANNOT BE SAVED")
+                                           : Lang.Pair("TURNIERDATEI KANN NICHT GELESEN WERDEN", "TOURNAMENT FILE CANNOT BE READ");
             }
         }
 

@@ -21,7 +21,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         public string Name;
         public string ShortName;
         public string Url;
-        public string Info;
+        public string Info;               // German
+        public string InfoEnglish;        // empty if there is none
         public BitmapImage Logo;
 
         // --- logo on screen (depth space coordinates) ---
@@ -91,13 +92,28 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         ShortName = (string)e.Attribute("short"),
                         Url = (string)e.Attribute("url") ?? "",
                         Name = ((string)e.Element("name") ?? "").Trim(),
-                        Info = ((string)e.Element("info") ?? "").Trim(),
+                        Info = InfoIn(e, null),
+                        InfoEnglish = InfoIn(e, "en"),
                         Logo = new BitmapImage(new Uri("pack://application:,,,/" + (string)e.Attribute("logo")))
                     });
                 }
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// The info text in a language: lang="en" for English, no lang for German
+        /// </summary>
+        private static string InfoIn(XElement assembly, string lang)
+        {
+            foreach (XElement info in assembly.Elements("info"))
+            {
+                if ((string)info.Attribute("lang") == lang)
+                    return info.Value.Trim();
+            }
+
+            return "";
         }
     }
 

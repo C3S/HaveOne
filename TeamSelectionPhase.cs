@@ -37,6 +37,9 @@
 // three rallies of two bots (see DemoRally). Without a ranking, there are only the rallies. As soon as
 // somebody raises an arm during the rallies, the start screen is back at once, without fading.
 //
+// At the bottom of the frame with the logos, two buttons open the guide and the privacy statement
+// (see InfoPages); while one of them is shown, nobody can grab logos, and no ranking or rally comes.
+//
 // Look: retro vector graphics, glowing lines on black (see Neon). Each player's
 // color is also the color of their wire frame.
 //------------------------------------------------------------------------------
@@ -122,6 +125,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly double third;
         private readonly double middleTop;      // frame of the floating logos
         private readonly double middleBottom;
+        private readonly double textTop;        // of the instructions below the frame, with the buttons of the info pages above them
+        private readonly InfoPages info;
         private readonly Random random = new Random();
 
         private readonly HabitatAssembly[] selection = new HabitatAssembly[2];
@@ -154,7 +159,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.height = height;
             this.third = width / 3;
             this.middleTop = height / 8;
-            this.middleBottom = height * 7 / 8;
+            this.textTop = height * 7 / 8;
+            this.middleBottom = this.textTop - InfoPages.ButtonStripHeight;
+            this.info = new InfoPages(width, height, new Rect(this.third, this.middleBottom, this.third, InfoPages.ButtonStripHeight));
             this.zoneDash.Freeze();
 
             // start on a loose grid in the middle third, so the logos do not begin in a heap
@@ -196,6 +203,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public bool CanGrab(HabitatAssembly a, ulong trackingId)
         {
+            if (this.info.IsShown)
+                return false;
             if (this.PlayerOf(trackingId) < 0)
                 return this.MayBrowse(trackingId) && !a.IsSelected && this.PlayerAt(a.Center.X) < 0;
 
@@ -210,7 +219,33 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public bool MayBrowse(ulong trackingId)
         {
-            return this.state == State.Selecting && this.PlayerOf(trackingId) < 0 && this.FreePlaces > 0 && this.show == Show.None;
+            return this.state == State.Selecting && this.PlayerOf(trackingId) < 0 && this.FreePlaces > 0 && this.show == Show.None && !this.info.IsShown;
+        }
+
+        /// <summary>
+        /// Whether somebody may use the buttons of the guide and the privacy statement: on the start screen,
+        /// players always, spectators while a player area is free (they must not hide the screen from players)
+        /// </summary>
+        public bool MayUseInfo(ulong trackingId)
+        {
+            return this.state == State.Selecting && this.show == Show.None && (this.PlayerOf(trackingId) >= 0 || this.FreePlaces > 0);
+        }
+
+        /// <summary>
+        /// An open hand of somebody who may use the info buttons, see MayUseInfo; lights up the button under it
+        /// </summary>
+        public void InfoHandAt(Point hand)
+        {
+            this.info.HandAt(hand);
+        }
+
+        /// <summary>
+        /// A fist of somebody who may use the info buttons: opens, switches or closes a page
+        /// </summary>
+        /// <returns>whether it was on a button</returns>
+        public bool PressInfo(Point hand, long nowMs)
+        {
+            return this.info.Press(hand, nowMs);
         }
 
         /// <summary>
@@ -257,6 +292,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.UpdateGestures(nowMs, people);
+            this.info.BeginFrame(nowMs, people.Count > 0, this.armRaised);
 
             for (int p = 0; p < 2; p++)
             {
@@ -581,6 +617,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.state = State.Done;
             }
 
+            if (this.state != State.Selecting)
+                this.info.Close();
+            this.info.Update(dt);
             this.UpdateShow(nowMs, dt);
 
             foreach (var a in this.assemblies)
@@ -658,7 +697,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             // a single player is enough to keep them away; spectators do not matter, unless they read about a team
-            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive || this.Browsed(0) != null || this.Browsed(1) != null)
+            if (this.state != State.Selecting || this.FreePlaces < 2 || this.invitation.IsActive || this.Browsed(0) != null || this.Browsed(1) != null
+                || this.info.IsShown)
             {
                 this.showWanted = false;
                 this.quietSinceMs = nowMs;
@@ -1052,6 +1092,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         public void Draw(DrawingContext dc, long nowMs)
         {
+            // nothing can be seen behind a page of the guide or the privacy statement
+            if (this.info.Cover >= 1)
+            {
+                this.info.Draw(dc);
+                return;
+            }
+
             // nothing can be seen behind the complete ranking or rally (the rally is drawn by KinectBodyView, see DemoOpacity)
             if (this.showPart >= 1 && (this.show == Show.Demo || this.show == Show.Ranking && this.DrawRanking(dc)))
                 return;
@@ -1111,7 +1158,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return false;
 
             RankingTable.Draw(dc, this.width, this.height, standings, shown.CurrentRound, null, shown == this.TestTournament,
-                              "Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2");
+                              Lang.Pair("Spiel mit: linken Arm heben = Spieler 1, rechten Arm heben = Spieler 2",
+                                        "Join in: raise your left arm = player 1, your right arm = player 2"));
             return true;
         }
 
@@ -1137,6 +1185,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (this.state == State.Ready)
                 this.DrawReadyBanner(dc, nowMs);
+            else
+                this.info.Draw(dc);
 
             // dark background for the question whether somebody wants to play, behind the wire frames;
             // narrower than the screen, so the frames of the player areas stay visible
@@ -1163,6 +1213,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public void DrawInvitation(DrawingContext dc, long nowMs)
         {
+            if (this.info.Cover >= 1)
+                return;
+            dc.PushOpacity(1 - this.info.Cover);
+            this.DrawQuestion(dc, nowMs);
+            dc.Pop();
+        }
+
+        private void DrawQuestion(DrawingContext dc, long nowMs)
+        {
             double top = this.height * InvitationTop;
             if (this.invitation.UsesBubbles(this.personHead))
                 this.invitation.DrawBubbles(dc, this.personHead, new Rect(0, 0, this.width, this.height), nowMs);
@@ -1184,7 +1243,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             for (double y = this.middleTop + step; y < this.middleBottom - 1; y += step)
                 dc.DrawLine(grid, new Point(this.third, y), new Point(2 * this.third, y));
             dc.DrawRectangle(null, Neon.Pen(Neon.White, 0.8, 90),
-                             new Rect(this.third + 1, this.middleTop, this.third - 2, this.middleBottom - this.middleTop));
+                             new Rect(this.third + 1, this.middleTop, this.third - 2, this.textTop - this.middleTop));
         }
 
         /// <summary>
@@ -1193,13 +1252,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private void DrawTexts(DrawingContext dc)
         {
             double left = this.third + 4, w = this.third - 8;
-            var head = Neon.Text("Mach mit beim 3D-Pong-Turnier des Bits&Bäume/\u200Babout:freedom-Habitats!",
+            var head = Neon.Text(Lang.Pair("Mach mit beim 3D-Pong-Turnier des Bits&Bäume/\u200Babout:freedom-Habitats!",
+                                           "Join the 3D Pong tournament of the Bits&Bäume/\u200Babout:freedom habitat!"),
                                  Neon.Heading, 9, Neon.Green, w, TextAlignment.Center);
             Neon.DrawText(dc, head, new Point(left, (this.middleTop - head.Height) / 2), Neon.Green);
 
-            var help = Neon.Text("Linken Arm heben: Spieler 1 werden\nRechten Arm heben: Spieler 2 werden\nBeide Arme heben: aussteigen\nArme ausstrecken: Spielerfarbe wechseln",
+            var help = Neon.Text(Lang.Pair("Linken Arm heben: Spieler 1 werden\nRechten Arm heben: Spieler 2 werden\nBeide Arme heben: aussteigen\nArme ausstrecken: Spielerfarbe wechseln",
+                                           "Raise your left arm: become player 1\nRaise your right arm: become player 2\nRaise both arms: leave\nStretch your arms out: change color"),
                                  Neon.Body, 7.5, Neon.White, w, TextAlignment.Center);
-            Neon.DrawText(dc, help, new Point(left, this.middleBottom + 3), Neon.White, false);
+            Neon.DrawText(dc, help, new Point(left, this.textTop + 3), Neon.White, false);
         }
 
         private void DrawPlayerArea(DrawingContext dc, int p, long nowMs)
@@ -1211,7 +1272,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             Neon.Rectangle(dc, new Rect(left + 3, 3, this.third - 6, this.height - 6), color, this.playerPresent[p] ? 1.2 : 0.6);
 
             // label at the bottom
-            var label = Neon.Text("SPIELER " + (p + 1), Neon.Heading, 11, color, this.third, TextAlignment.Center);
+            var label = Neon.Text(Lang.Concat(Lang.Pair("SPIELER ", "PLAYER "), p + 1), Neon.Heading, 11, color, this.third, TextAlignment.Center);
             Neon.DrawText(dc, label, new Point(left, this.height - 24), color);
 
             if (this.state != State.Selecting)
@@ -1221,12 +1282,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (team != null)
             {
                 double y = this.AreaSlot(p).Y + SelectedSize / 2 + 10;
-                var title = Neon.Text("DEIN TEAM", Neon.Heading, 8, color, this.third, TextAlignment.Center);
+                var title = Neon.Text(Lang.Pair("DEIN TEAM", "YOUR TEAM"), Neon.Heading, 8, color, this.third, TextAlignment.Center);
                 Neon.DrawText(dc, title, new Point(left, y), color);
                 var name = Neon.Text(team.ShortName.ToUpperInvariant(), Neon.Heading, 10, Neon.White, this.third - 12, TextAlignment.Center);
                 Neon.DrawText(dc, name, new Point(left + 6, y + title.Height + 2), color);
 
-                var change = Neon.Text("Doch ein anderes Team? Logo greifen und zurück in die Mitte ziehen.",
+                var change = Neon.Text(Lang.Pair("Doch ein anderes Team? Logo greifen und zurück in die Mitte ziehen.",
+                                                 "Another team after all? Grab the logo and drag it back to the middle."),
                                        Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.third - 24, TextAlignment.Center);
                 Neon.DrawText(dc, change, new Point(left + 12, y + title.Height + name.Height + 12), color, false);
                 return;
@@ -1244,16 +1306,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 // blinking prompt, like an arcade attract screen
                 bool on = (nowMs / 700) % 2 == 0;
-                string prompt = !this.IsFree(p) ? "SCHNAPP DIR EIN LOGO AUS DER MITTE UND ZIEH ES HIERHER"
-                              : p == 0 ? "HEB DEN LINKEN ARM, UM SPIELER\u00A01 ZU WERDEN"
-                              : "HEB DEN RECHTEN ARM, UM SPIELER\u00A02 ZU WERDEN";
+                string prompt = !this.IsFree(p) ? Lang.Pair("SCHNAPP DIR EIN LOGO AUS DER MITTE UND ZIEH ES HIERHER", "GRAB A LOGO FROM THE MIDDLE AND DRAG IT HERE")
+                              : p == 0 ? Lang.Pair("HEB DEN LINKEN ARM, UM SPIELER\u00A01 ZU WERDEN", "RAISE YOUR LEFT ARM TO BECOME PLAYER\u00A01")
+                              : Lang.Pair("HEB DEN RECHTEN ARM, UM SPIELER\u00A02 ZU WERDEN", "RAISE YOUR RIGHT ARM TO BECOME PLAYER\u00A02");
                 var hint = Neon.Text(prompt, Neon.Heading, 8,
                                      Neon.WithAlpha(this.IsFree(p) ? Neon.White : color, on ? (byte)230 : (byte)110), this.third - 30, TextAlignment.Center);
                 Neon.DrawText(dc, hint, new Point(left + 15, this.height * 0.44), color, on);
 
                 if (!this.IsFree(p))
                 {
-                    var leave = Neon.Text("Wenn du doch nicht spielen möchtest, hebe beide Arme.",
+                    var leave = Neon.Text(Lang.Pair("Wenn du doch nicht spielen möchtest, hebe beide Arme.",
+                                                    "If you don't want to play after all, raise both arms."),
                                           Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.third - 30, TextAlignment.Center);
                     Neon.DrawText(dc, leave, new Point(left + 15, this.height * 0.44 + hint.Height + 10), color, false);
                 }
@@ -1279,7 +1342,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     dc.DrawLine(scan, new Point(zone.X + 2, y), new Point(zone.Right - 2, y));
             }
 
-            var zoneText = Neon.Text("TEAM\nWÄHLEN", Neon.Heading, 8, Neon.Green, zone.Width, TextAlignment.Center);
+            var zoneText = Neon.Text(Lang.Pair("TEAM\nWÄHLEN", "CHOOSE\nTEAM"), Neon.Heading, 8, Neon.Green, zone.Width, TextAlignment.Center);
             Neon.DrawText(dc, zoneText, new Point(zone.X, zone.Y + (zone.Height - zoneText.Height) / 2), Neon.Green);
         }
 
@@ -1292,7 +1355,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var head = Neon.Text(team.Name.ToUpperInvariant(), Neon.Heading, 8, color, panel.Width, TextAlignment.Left, 30);
             Neon.DrawText(dc, head, panel.TopLeft, color);
 
-            string infoText = string.IsNullOrEmpty(team.Info) ? "(Infotext folgt)" : team.Info;
+            string infoText = string.IsNullOrEmpty(team.Info) ? Lang.Pair("(Infotext folgt)", "(info to follow)")
+                            : string.IsNullOrEmpty(team.InfoEnglish) ? team.Info : Lang.SlowPair(team.Info, team.InfoEnglish);
             var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width, TextAlignment.Left,
                                  Math.Max(10, panel.Height - head.Height - 6), TextTrimming.WordEllipsis);
             Neon.DrawText(dc, info, new Point(panel.X, panel.Y + head.Height + 5), Neon.White, false);
@@ -1364,7 +1428,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var start = Neon.Text("GET READY!", Neon.Heading, 9, Neon.Green, box.Width - 8, TextAlignment.Center);
             Neon.DrawText(dc, start, new Point(box.X + 4, y), Neon.Green, (nowMs / 400) % 2 == 0);
             y += start.Height + 6;
-            var note = Neon.Text("Gleich wird das Spielfeld eingerichtet: " + rest.ToString(CultureInfo.InvariantCulture) + " s",
+            var note = Neon.Text(Lang.Concat(Lang.Pair("Gleich wird das Spielfeld eingerichtet: ", "Setting up the court in "), rest, " s"),
                                  Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), box.Width - 8, TextAlignment.Center);
             Neon.DrawText(dc, note, new Point(box.X + 4, y), Neon.White, false);
         }
