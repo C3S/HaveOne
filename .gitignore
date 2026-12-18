@@ -2,6 +2,9 @@ bin/
 obj/
 .vs/
 *.user
+# build with HaveOne.Wine.csproj (.NET SDK, for Wine)
+bin-wine/
+obj-wine/
 # QR codes of the congress badges: whoever has them can collect the badges
 /Images/Badges/*.svg
 # setups built with HaveOne.iss

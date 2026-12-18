@@ -1,0 +1,60 @@
+<Project>
+
+  <!--
+    Build of the same sources with the .NET SDK, so the app can be built on Linux
+    (for Wine) without Visual Studio. HaveOne.csproj stays the project for Windows.
+      dotnet build HaveOne.Wine.csproj
+    Output: bin-wine\, intermediate files obj-wine\, both ignored by git.
+    The SDK is imported by hand, because the output folders have to be set before it.
+  -->
+
+  <PropertyGroup>
+    <BaseOutputPath>bin-wine\</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj-wine\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <!-- .NET Framework and WPF may be built on Linux -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>HaveOne</AssemblyName>
+    <RootNamespace>Microsoft.Samples.Kinect.DiscreteGestureBasics</RootNamespace>
+    <StartupObject>Microsoft.Samples.Kinect.DiscreteGestureBasics.App</StartupObject>
+    <ApplicationIcon>Images\Kinect.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>7.3</LangVersion>
+    <!-- Properties\AssemblyInfo.cs is in the sources -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <!-- only the sources of the WPF app, not DmxTest and not the build folders -->
+  <ItemGroup>
+    <Compile Remove="DmxTest\**;bin\**;bin-wine\**;obj\**;obj-wine\**;wine\**" />
+    <EmbeddedResource Remove="DmxTest\**;bin\**;bin-wine\**;obj\**;obj-wine\**;wine\**" />
+    <None Remove="DmxTest\**;bin\**;bin-wine\**;obj\**;obj-wine\**;wine\**" />
+    <Page Remove="DmxTest\**;bin\**;bin-wine\**;obj\**;obj-wine\**;wine\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assemblies.xml" />
+    <Resource Include="Images\Assemblies\*.png" />
+    <Resource Include="Images\Kinect.ico" />
+    <Resource Include="Fonts\*.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- the reference assemblies of .NET Framework 4.8, which are not installed on Linux -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" />
+    <!-- the same assembly as in the Kinect SDK 2.0, so the Kinect code compiles without the SDK -->
+    <PackageReference Include="Microsoft.Kinect" Version="2.0.1410.19000" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+</Project>
