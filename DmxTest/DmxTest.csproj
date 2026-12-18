@@ -2,7 +2,7 @@
 
   <!--
     Stand-alone-Test fuer das DMX-Interface (Eurolite USB-DMX512 PRO).
-    Gleiches Zielframework wie DiscreteGestureBasics-WPF.csproj (.NET Framework 4.8)
+    Gleiches Zielframework wie HaveOne.csproj (.NET Framework 4.8)
     und C# 7.3 (Standard fuer net48), damit die Dateien in Dmx\ ohne Aenderung
     in das WPF-Projekt uebernommen werden koennen.
   -->

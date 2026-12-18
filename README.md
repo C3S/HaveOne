@@ -37,7 +37,7 @@ Channel table, fixture menu and addressing: see [DmxTest/README.md](DmxTest/READ
 
 ## Projects
 
-- `DiscreteGestureBasics-WPF.csproj`: the Kinect application (WPF, .NET Framework 4.8, Kinect SDK 2.0).
+- `HaveOne.sln` / `HaveOne.csproj`: the Kinect application (WPF, .NET Framework 4.8, Kinect SDK 2.0).
 - [`DmxTest/`](DmxTest/): stand-alone console tool that drives the moving head from the keyboard, to test the DMX interface without the Kinect. Same target framework and C# 7.3, so the classes in `DmxTest/Dmx/` (`IDmxOutput`, `EnttecProOutput`, `MovingHead`) can be used in the WPF project unchanged.
 
 ```powershell
