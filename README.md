@@ -8,6 +8,15 @@ Based on the DiscreteGestureBasics-WPF sample included in the Kinect SDK 2.0.
 
 A Kinect v2 tracks people. A mini moving head, driven via DMX from a Windows PC, follows a person with its light spot on the floor and reacts to gestures (color, gobo, dimmer). There is no fog machine: the effect is a gobo symbol projected onto the floor.
 
+## Screenshots
+
+Taken with simulated players (F1/F2), without a Kinect. The QR codes of the badges are made unrecognizable.
+
+| | |
+|---|---|
+| ![Team selection: two players with a logo in their hand, the info text of the team above and the signpost below](Images/Readme/team-selection.png)<br>Team selection with info text and [signpost](#signpost) | ![The game: two wire frames with their paddles in the court, the ball in the middle](Images/Readme/game.png)<br>The game |
+| ![The winner, the latest matches of the two teams and the badges](Images/Readme/winner.png)<br>The winner and the badges | ![Ranking of the test matches with two teams](Images/Readme/ranking.png)<br>Ranking, here of the test matches |
+
 ## Hardware and software
 
 | Part | Details |
