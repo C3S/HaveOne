@@ -14,7 +14,7 @@
 // appears. Let go elsewhere in the area, the logo snaps to a place beside the zone and
 // stays there for a while for reading, then drifts back to the middle.
 // Dropping the logo on the zone (or holding it there for a moment) makes
-// the player a member of that team: the info disappears and the logo stays in the
+// the player a member of that team: the info and the signpost remain and the logo stays in the
 // player's area with a check mark. Picking the chosen logo up again gives up the
 // choice, as long as not both players have chosen. Players only act for themselves: in
 // the other player's area a logo shows no info, cannot be chosen and drifts back to the
@@ -1287,14 +1287,17 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             HabitatAssembly team = this.selection[p];
             if (team != null)
+            {
+                this.DrawInfo(dc, p, team, color);
                 this.DrawSignpost(dc, p, team, color, nowMs);
+            }
 
             if (this.state != State.Selecting)
                 return;
 
             if (team != null)
             {
-                double y = this.AreaSlot(p).Y + SelectedSize / 2 + 10;
+                double y = this.AreaSlot(p).Y + SelectedSize / 2 + 5;
                 var title = Neon.Text(Lang.Pair("DEIN TEAM", "YOUR TEAM"), Neon.Heading, 8, color, this.third, TextAlignment.Center);
                 Neon.DrawText(dc, title, new Point(left, y), color);
                 var name = Neon.Text(team.ShortName.ToUpperInvariant(), Neon.Heading, 10, Neon.White, this.third - 12, TextAlignment.Center);
@@ -1303,7 +1306,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var change = Neon.Text(Lang.Pair("Doch ein anderes Team? Logo greifen und zurück in die Mitte ziehen.",
                                                  "Another team after all? Grab the logo and drag it back to the middle."),
                                        Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.third - 24, TextAlignment.Center);
-                Neon.DrawText(dc, change, new Point(left + 12, this.AreaSlot(p).Y - SelectedSize / 2 - 10 - change.Height), color, false);
+                Neon.DrawText(dc, change, new Point(left + 12, this.SignpostPanel(p).Y - 1 - change.Height), color, false);
                 return;
             }
 
