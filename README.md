@@ -76,6 +76,10 @@ The rules are constants in `Tournament.cs`, the display times in `PongPhase.cs` 
 
 The congress is bilingual, so is the installation. Every text on the screen exists in German and English (`Lang.Pair` in `Lang.cs`), and all of them fade to the other language at the same time: every 6 seconds, the info texts of the teams every 15 seconds. The English info texts are in `Assemblies.xml`, as `<info lang="en">` beside the German `<info>`.
 
+## Signpost
+
+Below the info text of a team, a small floor plan of the habitat shows where the assembly is, in the color of the player, and where HaveOne is ("you are here"). `Floorplan.cs` draws it from `Floorplan.xml`: the areas of the habitat, the furniture of the assembly on top, then the marker. The shapes were taken from the plan of the hall in Rayon (layers `area_*` and `as_*`), in meters. An assembly without an entry there has no signpost.
+
 ## Guide and privacy statement
 
 Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. The texts are in `InfoPages.cs`.

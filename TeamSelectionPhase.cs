@@ -10,7 +10,7 @@
 // People become player 1 by raising the left arm, player 2 by raising the right arm, and
 // leave by raising both; stretching both arms out sideways changes the player's color. Everyone else is a spectator.
 // A player grabs a logo in the middle and drags it into their own third. There the
-// info text of the assembly is shown and, at the outer edge, a "Team wählen" zone
+// info text of the assembly is shown, with a signpost to it below (see Floorplan), and, at the outer edge, a "Team wählen" zone
 // appears. Let go elsewhere in the area, the logo snaps to a place beside the zone and
 // stays there for a while for reading, then drifts back to the middle.
 // Dropping the logo on the zone (or holding it there for a moment) makes
@@ -127,6 +127,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly double middleBottom;
         private readonly double textTop;        // of the instructions below the frame, with the buttons of the info pages above them
         private readonly InfoPages info;
+        private readonly Floorplan floorplan = Floorplan.Load();
         private readonly Random random = new Random();
 
         private readonly HabitatAssembly[] selection = new HabitatAssembly[2];
@@ -1029,6 +1030,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             return new Rect(this.AreaLeft(player) + 10, 10, this.third - 20, this.height * 0.40 - 16);
         }
 
+        /// <summary>
+        /// Place of the signpost: below the logo and the selection zone, above the label of the area
+        /// </summary>
+        private Rect SignpostPanel(int player)
+        {
+            double top = this.height * 0.735;
+            return new Rect(this.AreaLeft(player) + 10, top, this.third - 20, this.height - 28 - top);
+        }
+
         public Rect SelectZone(int player)
         {
             double w = 60, top = this.height * 0.40, h = this.height * 0.32;
@@ -1275,10 +1285,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var label = Neon.Text(Lang.Concat(Lang.Pair("SPIELER ", "PLAYER "), p + 1), Neon.Heading, 11, color, this.third, TextAlignment.Center);
             Neon.DrawText(dc, label, new Point(left, this.height - 24), color);
 
+            HabitatAssembly team = this.selection[p];
+            if (team != null)
+                this.DrawSignpost(dc, p, team, color, nowMs);
+
             if (this.state != State.Selecting)
                 return;
 
-            HabitatAssembly team = this.selection[p];
             if (team != null)
             {
                 double y = this.AreaSlot(p).Y + SelectedSize / 2 + 10;
@@ -1290,7 +1303,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 var change = Neon.Text(Lang.Pair("Doch ein anderes Team? Logo greifen und zurück in die Mitte ziehen.",
                                                  "Another team after all? Grab the logo and drag it back to the middle."),
                                        Neon.Body, 7.5, Neon.WithAlpha(Neon.White, 170), this.third - 24, TextAlignment.Center);
-                Neon.DrawText(dc, change, new Point(left + 12, y + title.Height + name.Height + 12), color, false);
+                Neon.DrawText(dc, change, new Point(left + 12, this.AreaSlot(p).Y - SelectedSize / 2 - 10 - change.Height), color, false);
                 return;
             }
 
@@ -1300,6 +1313,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             {
                 // a spectator reads about a team; they may become this player right away
                 this.DrawInfo(dc, p, browsed, Neon.White);
+                if (!this.invitation.IsActive)   // the question whether somebody wants to play needs the space
+                    this.DrawSignpost(dc, p, browsed, Neon.White, nowMs);
             }
 
             if (candidate == null)
@@ -1325,6 +1340,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.DrawInfo(dc, p, candidate, color);
+            this.DrawSignpost(dc, p, candidate, color, nowMs);
 
             // selection zone at the outer edge; scan lines fill it while a logo rests on it
             Rect zone = this.SelectZone(p);
@@ -1360,6 +1376,15 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             var info = Neon.Text(infoText, Neon.Body, 7.5, Neon.White, panel.Width, TextAlignment.Left,
                                  Math.Max(10, panel.Height - head.Height - 6), TextTrimming.WordEllipsis);
             Neon.DrawText(dc, info, new Point(panel.X, panel.Y + head.Height + 5), Neon.White, false);
+        }
+
+        /// <summary>
+        /// The way to a team, if its place in the habitat is known
+        /// </summary>
+        private void DrawSignpost(DrawingContext dc, int p, HabitatAssembly team, Color color, long nowMs)
+        {
+            if (this.floorplan.Shows(team))
+                this.floorplan.Draw(dc, this.SignpostPanel(p), team, color, nowMs);
         }
 
         private void DrawLogo(DrawingContext dc, HabitatAssembly a, long nowMs)

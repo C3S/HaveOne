@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Floor plan of the habitat for the signpost in the player areas, see Floorplan.cs.
+  Taken from the plan of the hall ("HalleA_BuB" in Rayon): only the areas (layers area_*) and
+  the furniture of the assemblies (layers as_*), no installation shafts, trusses, power, lights or network.
+
+  Coordinates are meters as in the plan, x to the right, y down.
+
+  area     : a part of the habitat, points = corners of the polygon;
+             label, label-en = its name, if it is shown, at = the middle of the name
+  here     : where HaveOne is, at the edge of the stage to the living room
+  assembly : id as in Assemblies.xml; its furniture as polygons and circles (chairs).
+             Assemblies that are missing here get no signpost.
+
+  The hackspace is 0.6 m further down than in the plan, so its edge does not cover that of the CADUS area.
+-->
+<floorplan>
+  <area id="buehne_amphi" label="BÜHNE" label-en="STAGE" at="3.75,15.3" points="4.97,9.87 7.41,17.66 -0.45,17.44 -0.45,15.31 0.83,14.03 1.54,14.73 4.37,11.91 3.66,11.20 4.95,9.78" />
+  <area id="wohnzimmer" label="WOHNZIMMER" label-en="LOUNGE" at="3.4,18.9" points="7.39,17.57 5.98,22.38 1.81,27.70 -0.47,27.70 -0.45,23.56 0.55,23.56 0.55,19.56 -0.45,19.56 -0.45,17.44" />
+  <area id="infostaende" label="INFOSTÄNDE" label-en="INFO BOOTHS" at="13.2,12.9" points="20.38,9.89 18.77,13.71 7.47,17.66 5.03,9.87 14.64,9.89 14.64,10.89 18.64,10.89 18.64,9.89" />
+  <area id="infostaende_hackspace" label="INFOSTÄNDE" label-en="INFO BOOTHS" at="16.0,21.7" points="21.88,13.07 22.14,14.78 20.89,21.77 19.76,27.38 9.37,26.29 7.52,22.93 12.23,18.04" />
+  <area id="cadus" label="CADUS-BEREICH" label-en="CADUS AREA" at="28.1,15.0" points="22.66,9.98 22.00,12.97 23.42,17.29 33.87,17.68 33.84,14.68 32.53,13.62 31.83,14.23 29.00,11.80 29.71,11.19 28.39,9.98" />
+  <area id="hackspace" label="HACKSPACE" label-en="HACKSPACE" at="27.4,22.3" points="33.73,18.04 27.81,17.78 21.83,17.55 21.14,27.26 33.68,27.00 33.69,22.86 32.69,22.86 32.69,18.87 33.69,18.87" />
+  <area id="backstage" points="29.10,27.80 32.10,27.80 32.10,32.80 29.10,32.80" />
+  <area id="workshop" label="WORKSHOPS" label-en="WORKSHOPS" at="38.65,30.3" points="32.10,27.80 45.20,27.80 45.20,32.80 32.10,32.80" />
+
+  <here x="1.50" y="17.00" />
+
+  <assembly id="c3s">
+    <polygon points="6.43,10.49 6.36,9.92 7.63,9.74 7.71,10.32" />
+    <polygon points="8.09,11.60 7.52,11.73 7.21,10.49 7.77,10.35" />
+    <polygon points="7.50,11.76 8.07,11.62 8.39,12.85 7.82,12.99" />
+    <circle x="6.69" y="10.87" r="0.29" />
+    <circle x="6.71" y="11.47" r="0.29" />
+    <circle x="7.11" y="12.09" r="0.29" />
+    <circle x="7.11" y="12.74" r="0.29" />
+  </assembly>
+  <assembly id="fiff">
+    <polygon points="13.75,10.38 13.79,9.83 14.48,9.88 14.44,10.42" />
+    <circle x="13.42" y="11.16" r="0.79" />
+    <circle x="14.58" y="11.30" r="0.29" />
+  </assembly>
+  <assembly id="freifunk_openwrt">
+    <circle x="25.47" y="19.93" r="0.29" />
+    <circle x="26.12" y="19.93" r="0.29" />
+    <circle x="26.77" y="19.93" r="0.29" />
+    <circle x="27.47" y="19.93" r="0.29" />
+    <circle x="31.66" y="19.93" r="0.29" />
+    <circle x="32.31" y="19.93" r="0.29" />
+    <circle x="29.06" y="19.94" r="0.29" />
+    <circle x="29.71" y="19.94" r="0.29" />
+    <circle x="30.36" y="19.94" r="0.29" />
+    <circle x="31.06" y="19.94" r="0.29" />
+    <polygon points="25.18,20.24 26.47,20.24 26.47,20.82 25.18,20.82" />
+    <polygon points="26.48,20.24 27.76,20.24 27.76,20.82 26.48,20.82" />
+    <polygon points="31.37,20.24 32.66,20.24 32.66,20.82 31.37,20.82" />
+    <polygon points="28.77,20.24 30.05,20.24 30.05,20.83 28.77,20.83" />
+    <polygon points="31.36,20.83 30.07,20.83 30.07,20.24 31.36,20.24" />
+    <polygon points="25.18,20.84 26.47,20.84 26.47,21.42 25.18,21.42" />
+    <polygon points="26.48,20.84 27.76,20.84 27.76,21.42 26.48,21.42" />
+    <polygon points="31.37,20.84 32.66,20.84 32.66,21.42 31.37,21.42" />
+    <polygon points="28.77,20.85 30.05,20.85 30.05,21.44 28.77,21.44" />
+    <polygon points="30.07,20.85 31.36,20.85 31.36,21.44 30.07,21.44" />
+    <circle x="25.47" y="21.73" r="0.29" />
+    <circle x="26.12" y="21.73" r="0.29" />
+    <circle x="26.77" y="21.73" r="0.29" />
+    <circle x="27.46" y="21.73" r="0.29" />
+    <circle x="31.66" y="21.73" r="0.29" />
+    <circle x="32.31" y="21.73" r="0.29" />
+    <circle x="29.06" y="21.74" r="0.29" />
+    <circle x="29.71" y="21.74" r="0.29" />
+    <circle x="30.36" y="21.74" r="0.29" />
+    <circle x="31.05" y="21.74" r="0.29" />
+    <circle x="31.66" y="22.66" r="0.29" />
+    <circle x="32.31" y="22.66" r="0.29" />
+    <circle x="25.41" y="22.67" r="0.29" />
+    <circle x="26.06" y="22.67" r="0.29" />
+    <circle x="26.71" y="22.67" r="0.29" />
+    <circle x="27.41" y="22.67" r="0.29" />
+    <circle x="29.06" y="22.67" r="0.29" />
+    <circle x="29.71" y="22.67" r="0.29" />
+    <circle x="30.36" y="22.67" r="0.29" />
+    <circle x="31.06" y="22.67" r="0.29" />
+    <polygon points="31.37,22.97 32.66,22.97 32.66,23.55 31.37,23.55" />
+    <polygon points="25.12,22.98 26.41,22.98 26.41,23.56 25.12,23.56" />
+    <polygon points="26.42,22.98 27.71,22.98 27.71,23.56 26.42,23.56" />
+    <polygon points="28.77,22.98 30.05,22.98 30.05,23.56 28.77,23.56" />
+    <polygon points="30.07,22.98 31.36,22.98 31.36,23.56 30.07,23.56" />
+    <polygon points="31.37,23.56 32.66,23.56 32.66,24.15 31.37,24.15" />
+    <polygon points="25.12,23.58 26.41,23.58 26.41,24.16 25.12,24.16" />
+    <polygon points="26.42,23.58 27.71,23.58 27.71,24.16 26.42,24.16" />
+    <polygon points="28.77,23.58 30.05,23.58 30.05,24.16 28.77,24.16" />
+    <polygon points="30.07,23.58 31.36,23.58 31.36,24.16 30.07,24.16" />
+    <circle x="31.66" y="24.46" r="0.29" />
+    <circle x="32.31" y="24.46" r="0.29" />
+    <circle x="25.41" y="24.47" r="0.29" />
+    <circle x="26.06" y="24.47" r="0.29" />
+    <circle x="26.71" y="24.47" r="0.29" />
+    <circle x="27.40" y="24.47" r="0.29" />
+    <circle x="29.06" y="24.47" r="0.29" />
+    <circle x="29.71" y="24.47" r="0.29" />
+    <circle x="30.36" y="24.47" r="0.29" />
+    <circle x="31.05" y="24.47" r="0.29" />
+    <circle x="28.71" y="25.49" r="0.29" />
+    <circle x="29.41" y="25.49" r="0.29" />
+    <circle x="31.34" y="25.50" r="0.29" />
+    <circle x="32.02" y="25.50" r="0.29" />
+    <circle x="30.10" y="25.51" r="0.29" />
+    <circle x="30.80" y="25.51" r="0.29" />
+    <circle x="32.72" y="25.53" r="0.29" />
+    <circle x="33.42" y="25.53" r="0.29" />
+    <polygon points="28.48,25.82 29.77,25.82 29.77,26.40 28.48,26.40" />
+    <polygon points="29.81,25.82 31.10,25.82 31.10,26.41 29.81,26.41" />
+    <polygon points="31.11,25.83 32.39,25.83 32.39,26.42 31.11,26.42" />
+    <polygon points="33.71,25.83 33.71,26.42 32.42,26.42 32.42,25.83" />
+  </assembly>
+  <assembly id="amnesty">
+    <polygon points="11.97,16.43 11.47,15.25 12.02,15.02 12.52,16.20" />
+    <circle x="11.30" y="15.64" r="0.29" />
+    <circle x="11.58" y="16.28" r="0.29" />
+    <polygon points="11.36,16.88 12.52,16.30 12.79,16.83 11.63,17.41" />
+    <circle x="11.01" y="16.89" r="0.29" />
+  </assembly>
+  <assembly id="bundjugend">
+    <circle x="9.76" y="16.87" r="0.29" />
+    <circle x="10.39" y="17.00" r="0.29" />
+    <polygon points="9.39,17.24 10.67,17.31 10.64,17.90 9.36,17.83" />
+    <circle x="22.08" y="25.47" r="0.29" />
+    <circle x="22.79" y="25.47" r="0.29" />
+    <polygon points="21.87,25.81 23.15,25.81 23.15,26.38 21.87,26.38" />
+  </assembly>
+  <assembly id="cadus">
+    <circle x="25.99" y="10.29" r="0.39" />
+    <polygon points="29.60,11.14 29.18,11.56 28.33,10.71 28.75,10.29" />
+    <circle x="23.62" y="11.11" r="0.75" />
+    <polygon points="24.77,11.92 24.64,11.10 25.37,10.75 25.89,11.28 25.94,11.34 25.92,11.40 25.53,12.06" />
+    <polygon points="28.95,12.04 30.20,13.30 29.72,13.79 28.47,12.53" />
+    <polygon points="29.40,15.37 28.62,16.99 28.57,17.00 24.46,15.01 24.35,14.88 24.32,14.93 24.72,16.12 22.83,16.74 22.20,14.86 23.93,14.29 24.55,12.99" />
+    <circle x="22.76" y="13.58" r="0.39" />
+    <polygon points="31.16,15.20 29.89,13.94 30.36,13.45 31.63,14.70" />
+    <circle x="22.43" y="14.28" r="0.39" />
+    <circle x="32.83" y="14.94" r="0.39" />
+    <circle x="32.04" y="15.05" r="0.39" />
+    <polygon points="24.34,14.90 24.37,14.97 24.49,15.03 28.18,16.82 27.76,17.71 24.78,16.22" />
+    <polygon points="22.84,16.75 24.72,16.15 24.84,16.53 22.96,17.13" />
+    <polygon points="24.78,16.24 28.10,17.90 27.98,18.26 24.63,16.60 24.87,16.51" />
+    <polygon points="31.01,16.53 32.20,16.54 32.20,17.29 31.01,17.30" />
+    <polygon points="27.78,17.72 28.19,16.85 28.54,17.01 28.12,17.88" />
+    <polygon points="33.13,17.45 33.73,17.45 33.73,18.65 33.13,18.65" />
+    <polygon points="31.40,18.58 29.60,18.48 29.64,17.79 31.42,17.89" />
+  </assembly>
+  <assembly id="computerwerk">
+    <circle x="15.76" y="12.57" r="0.29" />
+    <circle x="16.55" y="12.67" r="0.29" />
+    <polygon points="15.47,13.57 15.51,12.99 16.78,13.08 16.74,13.66" />
+    <circle x="26.10" y="25.51" r="0.29" />
+    <circle x="26.77" y="25.51" r="0.29" />
+    <polygon points="25.81,25.82 27.08,25.82 27.08,26.39 25.81,26.39" />
+  </assembly>
+  <assembly id="curious_community_labs">
+    <circle x="10.64" y="23.67" r="0.29" />
+    <polygon points="10.36,25.22 9.83,24.04 10.37,23.80 10.90,24.98" />
+    <circle x="10.91" y="24.27" r="0.29" />
+    <circle x="11.18" y="24.86" r="0.29" />
+    <polygon points="10.47,27.38 9.59,26.17 10.79,25.30 11.67,26.50" />
+  </assembly>
+  <assembly id="dhall">
+    <circle x="19.51" y="10.24" r="0.29" />
+    <polygon points="20.41,10.44 19.85,11.60 19.32,11.34 19.88,10.18" />
+    <circle x="19.15" y="11.00" r="0.29" />
+  </assembly>
+  <assembly id="edri_tor">
+    <circle x="14.44" y="13.20" r="0.29" />
+    <polygon points="15.35,13.65 14.56,14.67 14.10,14.31 14.89,13.29" />
+    <circle x="13.93" y="13.86" r="0.29" />
+  </assembly>
+  <assembly id="fsfe">
+    <circle x="10.35" y="10.78" r="0.79" />
+    <circle x="11.45" y="11.69" r="0.29" />
+  </assembly>
+  <assembly id="flosh">
+    <circle x="22.81" y="22.67" r="0.29" />
+    <circle x="23.46" y="22.67" r="0.29" />
+    <circle x="24.11" y="22.67" r="0.29" />
+    <circle x="24.81" y="22.67" r="0.29" />
+    <polygon points="22.52,22.98 23.80,22.98 23.80,23.56 22.52,23.56" />
+    <polygon points="23.83,22.98 25.11,22.98 25.11,23.56 23.83,23.56" />
+    <polygon points="12.28,24.49 14.29,23.42 14.37,23.48 14.57,23.65 15.96,24.98 14.97,27.04 13.64,26.88 12.70,26.75" />
+    <polygon points="22.52,23.58 23.80,23.58 23.80,24.16 22.52,24.16" />
+    <polygon points="23.83,23.58 25.11,23.58 25.11,24.16 23.83,24.16" />
+    <circle x="22.81" y="24.47" r="0.29" />
+    <circle x="23.46" y="24.47" r="0.29" />
+    <circle x="24.11" y="24.47" r="0.29" />
+    <circle x="24.80" y="24.47" r="0.29" />
+    <circle x="20.78" y="25.48" r="0.29" />
+    <circle x="21.48" y="25.48" r="0.29" />
+    <circle x="14.10" y="26.21" r="0.79" />
+    <polygon points="20.56,25.81 21.84,25.81 21.84,26.39 20.56,26.39" />
+  </assembly>
+  <assembly id="fluechtlingsrat_lsa">
+    <polygon points="14.29,22.05 13.25,21.28 13.60,20.80 14.64,21.57" />
+    <circle x="13.23" y="21.65" r="0.29" />
+    <circle x="13.91" y="22.15" r="0.29" />
+  </assembly>
+  <assembly id="gesellschaft_fuer_informatik">
+    <circle x="18.56" y="11.70" r="0.28" />
+    <polygon points="19.05,11.63 19.56,11.91 18.95,13.02 18.44,12.74" />
+    <circle x="18.28" y="12.33" r="0.28" />
+    <circle x="16.79" y="23.94" r="0.29" />
+    <circle x="17.44" y="23.94" r="0.29" />
+    <circle x="18.09" y="23.94" r="0.29" />
+    <circle x="18.79" y="23.94" r="0.29" />
+    <polygon points="16.50,24.26 17.77,24.26 17.77,24.82 16.50,24.82" />
+    <polygon points="17.80,24.26 19.08,24.26 19.08,24.82 17.80,24.82" />
+    <polygon points="16.50,24.87 17.77,24.87 17.77,25.43 16.50,25.43" />
+    <polygon points="17.80,24.87 19.08,24.87 19.08,25.43 17.80,25.43" />
+    <circle x="16.79" y="25.74" r="0.29" />
+    <circle x="17.44" y="25.74" r="0.29" />
+    <circle x="18.09" y="25.74" r="0.29" />
+    <circle x="18.79" y="25.74" r="0.29" />
+  </assembly>
+  <assembly id="interventionistische_linke">
+    <polygon points="8.74,13.98 10.01,13.76 10.11,14.34 8.84,14.56" />
+    <polygon points="8.63,14.11 8.76,15.10 7.78,15.22 7.65,14.24" />
+    <circle x="10.33" y="14.71" r="0.29" />
+    <circle x="9.08" y="14.83" r="0.29" />
+    <circle x="9.65" y="14.85" r="0.29" />
+  </assembly>
+  <assembly id="konzeptwerk">
+    <polygon points="10.67,13.74 11.72,14.47 11.39,14.94 10.34,14.21" />
+    <circle x="10.40" y="14.63" r="0.29" />
+    <circle x="10.97" y="15.03" r="0.29" />
+    <polygon points="3.35,24.26 3.35,27.22 0.37,27.22 0.37,24.26" />
+  </assembly>
+  <assembly id="migranos">
+    <polygon points="11.87,20.43 13.15,20.63 13.06,21.21 11.78,21.01" />
+    <circle x="12.08" y="21.44" r="0.29" />
+    <circle x="12.73" y="21.49" r="0.29" />
+  </assembly>
+  <assembly id="open_source_gardens">
+    <polygon points="0.22,24.54 0.24,25.83 -0.35,25.84 -0.37,24.55" />
+  </assembly>
+  <assembly id="pruef">
+    <polygon points="11.77,21.18 11.02,22.23 10.54,21.89 11.29,20.84" />
+    <circle x="11.87" y="21.60" r="0.29" />
+    <circle x="11.53" y="22.15" r="0.29" />
+  </assembly>
+  <assembly id="qaul">
+    <circle x="22.87" y="19.94" r="0.29" />
+    <circle x="23.52" y="19.94" r="0.29" />
+    <circle x="24.17" y="19.94" r="0.29" />
+    <circle x="24.87" y="19.94" r="0.29" />
+    <polygon points="22.57,20.25 23.86,20.25 23.86,20.83 22.57,20.83" />
+    <polygon points="23.87,20.25 25.16,20.25 25.16,20.83 23.87,20.83" />
+    <polygon points="22.57,20.85 23.86,20.85 23.86,21.44 22.57,21.44" />
+    <polygon points="23.87,20.85 25.16,20.85 25.16,21.44 23.87,21.44" />
+    <circle x="22.87" y="21.74" r="0.29" />
+    <circle x="23.52" y="21.74" r="0.29" />
+    <circle x="24.17" y="21.74" r="0.29" />
+    <circle x="24.86" y="21.74" r="0.29" />
+  </assembly>
+  <assembly id="seawatch_civilmrcc">
+    <circle x="15.46" y="17.85" r="0.29" />
+    <polygon points="15.05,17.89 15.13,19.18 14.54,19.22 14.46,17.93" />
+    <circle x="15.52" y="18.69" r="0.29" />
+    <circle x="16.08" y="19.50" r="0.29" />
+    <polygon points="15.55,20.56 14.59,19.70 14.98,19.26 15.94,20.12" />
+  </assembly>
+  <assembly id="searchwing">
+    <polygon points="18.36,17.26 17.19,16.71 17.44,16.18 18.61,16.73" />
+    <polygon points="17.06,16.74 15.97,17.43 15.66,16.93 16.75,16.24" />
+    <circle x="16.98" y="17.35" r="0.29" />
+    <circle x="17.78" y="17.51" r="0.29" />
+    <circle x="16.31" y="17.65" r="0.29" />
+    <polygon points="18.06,18.61 18.33,17.35 18.91,17.47 18.64,18.73" />
+    <circle x="17.65" y="18.36" r="0.29" />
+  </assembly>
+  <assembly id="widerstand_ipa">
+    <circle x="17.93" y="12.61" r="0.29" />
+    <circle x="17.25" y="12.80" r="0.29" />
+    <polygon points="18.48,13.41 17.23,13.74 17.08,13.17 18.33,12.84" />
+    <polygon points="16.99,19.19 17.59,18.76 17.65,18.82 17.14,19.18" />
+    <polygon points="17.11,19.19 17.09,19.94 17.05,19.93 16.98,20.00 16.38,19.56 16.44,19.50 16.99,19.90 17.01,19.25 17.02,19.19" />
+  </assembly>
+  <assembly id="aufstaende_der_allmende">
+    <circle x="8.91" y="16.12" r="0.29" />
+    <polygon points="8.53,16.03 9.04,17.21 8.50,17.44 7.99,16.26" />
+    <circle x="9.24" y="16.90" r="0.29" />
+  </assembly>
+  <assembly id="wassercamps">
+    <polygon points="21.08,14.03 21.47,13.59 21.61,13.71 21.23,14.15" />
+    <circle x="21.17" y="15.40" r="0.29" />
+    <circle x="20.45" y="15.62" r="0.29" />
+    <polygon points="21.53,15.63 21.73,16.18 20.52,16.63 20.32,16.07" />
+    <polygon points="21.94,16.74 20.73,17.19 20.52,16.63 21.73,16.18" />
+    <circle x="20.28" y="16.79" r="0.29" />
+    <circle x="21.74" y="17.14" r="0.29" />
+    <circle x="20.91" y="17.45" r="0.29" />
+  </assembly>
+  <assembly id="klimaux">
+    <polygon points="10.48,23.51 9.92,23.40 10.17,22.15 10.73,22.26" />
+    <circle x="11.00" y="22.63" r="0.29" />
+    <circle x="10.91" y="23.32" r="0.29" />
+    <circle x="24.70" y="25.49" r="0.29" />
+    <circle x="23.48" y="25.50" r="0.29" />
+    <circle x="24.16" y="25.50" r="0.29" />
+    <circle x="25.40" y="25.49" r="0.29" />
+    <polygon points="23.19,25.82 24.46,25.82 24.46,26.39 23.19,26.39" />
+    <polygon points="24.49,25.82 25.76,25.82 25.76,26.39 24.49,26.39" />
+  </assembly>
+  <assembly id="anarchistisches_buffet">
+    <polygon points="28.44,29.05 29.03,29.05 29.03,30.34 28.44,30.34" />
+    <polygon points="28.44,30.35 29.03,30.35 29.03,31.64 28.44,31.64" />
+    <polygon points="28.15,32.84 28.17,31.65 29.06,31.66 29.04,32.85" />
+  </assembly>
+</floorplan>

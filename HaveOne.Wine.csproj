@@ -43,6 +43,7 @@
 
   <ItemGroup>
     <Resource Include="Assemblies.xml" />
+    <Resource Include="Floorplan.xml" />
     <Resource Include="Images\Assemblies\*.png" />
     <Resource Include="Images\Kinect.ico" />
     <Resource Include="Fonts\*.ttf" />

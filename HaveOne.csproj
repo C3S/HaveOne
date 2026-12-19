@@ -96,6 +96,7 @@
     <Compile Include="Badges.cs" />
     <Compile Include="CalibrationPhase.cs" />
     <Compile Include="DemoRally.cs" />
+    <Compile Include="Floorplan.cs" />
     <Compile Include="HabitatAssembly.cs" />
     <Compile Include="InfoPages.cs" />
     <Compile Include="Invitation.cs" />
@@ -146,6 +147,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Assemblies.xml" />
+    <Resource Include="Floorplan.xml" />
     <Resource Include="Images\Assemblies\*.png" />
     <Resource Include="Fonts\*.ttf" />
     <None Include="Fonts\OFL-Orbitron.txt" />
