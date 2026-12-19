@@ -371,7 +371,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     simJoints[i] = simulation.Joints();
                 }
 
-                bool armUp = simJoints[i][simulation.HandJoint].Y < simJoints[i][JointType.Head].Y;
+                bool armUp = simulation.IsArmRaised || simJoints[i][simulation.HandJoint].Y < simJoints[i][JointType.Head].Y;
                 people.Add(new TrackedPerson
                 {
                     TrackingId = simulation.Id,

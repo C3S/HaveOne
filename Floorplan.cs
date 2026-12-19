@@ -21,7 +21,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const long PulseMs = 1600;        // ring around the own place
 
         /// <summary>
-        /// Color of the own place; none of the player colors, see Neon.BodyColors
+        /// Color of the own place; unlike all player colors, see Neon.BodyColors and SimulatedPlayer.BodyColor
         /// </summary>
         private static readonly Color HereColor = Color.FromRgb(255, 60, 60);
 

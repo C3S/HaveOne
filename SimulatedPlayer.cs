@@ -5,7 +5,8 @@
 //
 // F1 (player 1) and F2 (player 2) switch between
 //   Off   - no simulation
-//   Bot   - the simulated player acts on its own: raises its right arm to become player 2,
+//   Bot   - the simulated player acts on its own: raises its outer arm to become player 2 (the right
+//           one in the mirror image of the sensor, as the instructions on the screen say),
 //           reaches for a floating logo,
 //           drags it into its area, "reads" the info, then either chooses the team
 //           (dropping the logo on the zone or resting it there) or puts it back,
@@ -46,7 +47,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// players still differ when the other one is a real person. If both are simulated, the
         /// team selection gives the second one another color.
         /// </summary>
-        public static readonly Color BodyColor = Color.FromRgb(255, 70, 70);
+        public static readonly Color BodyColor = Color.FromRgb(255, 165, 155);   // light red, unlike the red of the own place in Floorplan
 
         private enum Step { Rest, Reach, Carry, Read, ToZone, HoldOnZone, PutBack, Chosen }
 
@@ -99,6 +100,9 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private double walkPhase;                    // two steps are 2 pi
         private double walkSwing;                    // 0 = standing to 1 = walking
         private int walkDirection = 1;
+        private double armRaise;                     // of the bot, the outer arm to become a player: 0 = hanging down, 1 = up
+        private long armLowerMs;                     // when the bot lowers it for another try
+        private long armRestMs;                      // until when it stays down then
         private bool inGame;
         private bool ballComing;
         private Vector3D aimError;
@@ -156,6 +160,14 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         public double BodyX { get; private set; }
 
+        /// <summary>
+        /// Whether the bot holds up its arm to become a player
+        /// </summary>
+        public bool IsArmRaised
+        {
+            get { return this.Mode == SimMode.Bot && this.armRaise > 0.8; }
+        }
+
         public bool Active
         {
             get { return this.Mode != SimMode.Off; }
@@ -168,6 +180,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.step = Step.Rest;
             this.target = null;
             this.untilMs = 0;
+            this.armRaise = 0;
+            this.armLowerMs = this.armRestMs = 0;
             this.HandState = HandState.Open;
         }
 
@@ -351,11 +365,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.HandState = HandState.Open;
                 // real people who are asked to join go first
                 bool join = me < 0 && phase.IsFree(this.slot) && phase.MaySimulatedJoin(nowMs);
-                this.MoveHand(join ? new Point(this.BodyX - this.side * 30, 70) : this.RestPosition(), ReachSpeed, dt);
+                bool handDown = this.MoveHand(this.RestPosition(), ReachSpeed, dt) < 2;
+                this.RaiseArm(join && handDown, nowMs, dt);
                 this.step = phase.SelectionOf(Math.Max(0, me)) != null && me >= 0 ? Step.Chosen : Step.Rest;
                 return;
             }
 
+            this.RaiseArm(false, nowMs, dt);
             switch (this.step)
             {
                 case Step.Rest:
@@ -500,6 +516,28 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
+        /// Raises or lowers the outer arm. A raised arm only counts if it was down before, so if
+        /// nothing happens, it is lowered for a moment and raised again.
+        /// </summary>
+        private void RaiseArm(bool up, long nowMs, double dt)
+        {
+            const double Seconds = 0.7;      // from hanging down to up
+            const long TryMs = 2500, RestMs = 1200;
+            if (!up)
+                this.armLowerMs = this.armRestMs = 0;
+            else if (this.armLowerMs == 0)
+                this.armLowerMs = nowMs + TryMs;
+            else if (nowMs >= this.armLowerMs)
+            {
+                this.armRestMs = nowMs + RestMs;
+                this.armLowerMs = this.armRestMs + TryMs;
+            }
+
+            double change = dt / Seconds;
+            this.armRaise = Math.Max(0, Math.Min(1, this.armRaise + (up && nowMs >= this.armRestMs ? change : -change)));
+        }
+
+        /// <summary>
         /// Keeps the fist closed while the logo is held; if the grab was lost, rest
         /// </summary>
         private bool KeepHolding(long nowMs)
@@ -603,6 +641,20 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 [JointType.FootLeft] = new Point(x + 22, 356),
                 [JointType.FootRight] = new Point(x - 22, 356),
             };
+
+            // the bot raises its outer arm sideways to become a player
+            if (this.Mode == SimMode.Bot && this.armRaise > 0)
+            {
+                double angle = 0.12 + this.armRaise * 2.85;   // from hanging down
+                var along = new Vector(Math.Sin(angle), Math.Cos(angle));
+                var across = new Vector(along.Y, -along.X);
+                Point shoulder = j[JointType.ShoulderLeft];
+                j[JointType.ElbowLeft] = shoulder + along * UpperArmUnits + across * 3;
+                j[JointType.WristLeft] = shoulder + along * 79;
+                j[JointType.HandLeft] = shoulder + along * 89;
+                j[JointType.HandTipLeft] = shoulder + along * 100;
+                j[JointType.ThumbLeft] = shoulder + along * 91 - across * 6;
+            }
 
             this.Waddle(j);
 
