@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // <summary>
 // Stand-in for Microsoft.Kinect.dll of the Kinect for Windows SDK 2.0, for the demo
@@ -9,7 +11,7 @@
 // It offers only what HaveOne touches, and it answers like a Windows PC without a
 // sensor: the sensor is never available, no body frame ever arrives, and the
 // coordinate mapper returns -Infinity, so the app falls back to the approximated
-// lens in KinectBodyView.ToDepth. There is no sensor support here: a build with
+// lens in Scene.ToDepth. There is no sensor support here: a build with
 // this assembly stays in the mode for simulated players (F1/F2) for ever.
 // </summary>
 //------------------------------------------------------------------------------

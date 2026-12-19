@@ -1,8 +1,10 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // One assembly (organisation) of the habitat, as a draggable logo.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

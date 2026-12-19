@@ -1,23 +1,10 @@
-﻿<Window x:Class="Microsoft.Samples.Kinect.DiscreteGestureBasics.MainWindow"
+<Window x:Class="HaveOne.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:Microsoft.Samples.Kinect.DiscreteGestureBasics"
         Title="40C3 - Habitat Augmented Virtuality Experiment One"
-        Height="650" Width="750"
-        Closing="MainWindow_Closing">
-    <Window.Resources>
-        <SolidColorBrush x:Key="MediumGreyBrush" Color="#ff6e6e6e" />
-        <SolidColorBrush x:Key="KinectPurpleBrush" Color="#ff52318f" />
-        <SolidColorBrush x:Key="KinectBlueBrush" Color="#ff00BCF2" />
-        
-    </Window.Resources>
-    
-            <!-- Grid (not StackPanel): a vertical StackPanel gives the Viewbox unlimited height,
-                 so the scene was scaled to the window width and its top and bottom were cut off.
-                 Uniform keeps the whole scene visible, with black bars at the sides. -->
-            <Grid Background="Black">
-                <Viewbox x:Name="kinectBodyViewbox" Stretch="Uniform">
-                    <Image x:Name="sceneImage" Source="{Binding ImageSource}" Stretch="Uniform" />
-                </Viewbox>
-            </Grid>
+        Width="750" Height="650" Background="Black">
+    <!-- Uniform keeps the whole scene visible, with black bars at the sides -->
+    <Viewbox Stretch="Uniform">
+        <Image x:Name="sceneImage" />
+    </Viewbox>
 </Window>

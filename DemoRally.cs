@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // Demonstration on the start screen: two bots (see SimulatedPlayer) play three rallies, each until
 // one of them misses the ball. Nothing else of a match: no teams, no score, nothing is recorded, no
@@ -8,7 +10,7 @@
 // The scene is drawn from behind the court, like a real game.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

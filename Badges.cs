@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // The two badges of the congress that players can collect by scanning a QR code: one for having
 // taken part, shown after every match, and a hidden one for having won, a surprise only shown after
@@ -6,7 +8,7 @@
 // collect the badges, so they should not get into the public repository.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Diagnostics;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // The guide and the privacy statement, opened from the start screen.
 //
@@ -8,9 +10,10 @@
 // their language in between. The buttons stay where they were, on top of the page: a fist on the
 // same button closes it again, on the other one fades over to the other page. A page also closes
 // when somebody raises an arm (to play), when nobody has been seen for a while, and after a long time.
+// Beside the buttons, both pages show where the source code is, with a QR code.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;
@@ -31,6 +34,40 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
         private static readonly Color GuideColor = Neon.Green;
         private static readonly Color PrivacyColor = Color.FromRgb(0, 200, 255);
+
+        /// <summary>
+        /// https://github.com/C3S/HaveOne as a QR code (version 2, error correction L), # = dark
+        /// </summary>
+        private static readonly string[] SourceQr =
+        {
+            "#######.###...#...#######",
+            "#.....#...#.##..#.#.....#",
+            "#.###.#..#.#.##...#.###.#",
+            "#.###.#...#######.#.###.#",
+            "#.###.#..#...##.#.#.###.#",
+            "#.....#...##.##...#.....#",
+            "#######.#.#.#.#.#.#######",
+            "........#..#.#.#.........",
+            "##.##.#..########.#.....#",
+            "..###..#.##...##...#####.",
+            "...##.###.##.###.#.#.#..#",
+            "..#.##.#.###..##..##.####",
+            "#.#####.##.##.#.#.##....#",
+            "#..#.....#.#.#.#.#..#..#.",
+            "####..##....#..####.#####",
+            "#.#.#...#.##...##.##.##.#",
+            "#.######.###...######.##.",
+            "........###...#.#...#.##.",
+            "#######...##..#.#.#.#...#",
+            "#.....#..#..##.##...#....",
+            "#.###.#.###.#..######..#.",
+            "#.###.#.##.#.######....##",
+            "#.###.#..#.###...#..#####",
+            "#.....#.#.###.##.#.##.###",
+            "#######.###.##..###..#..#"
+        };
+
+        private static readonly Geometry SourceCode = QrCode(SourceQr);
 
         private readonly double width;
         private readonly double height;
@@ -245,11 +282,75 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                     y += body.Height + ParagraphGap;
                 }
             }
+
+            this.DrawSource(dc, new Point(Margin, bottom + 8), SourceTitleDe, SourceDe, color);
+            this.DrawSource(dc, new Point(this.buttons[1].Right + 8, bottom + 8), SourceTitleEn, SourceEn, color);
+        }
+
+        /// <summary>
+        /// QR code of the repository with a text beside it
+        /// </summary>
+        private void DrawSource(DrawingContext dc, Point corner, string title, string text, Color color)
+        {
+            const double Size = 64, Quiet = 4;   // the quiet zone in modules, as the standard wants it
+            dc.DrawRectangle(Brushes.White, null, new Rect(corner.X, corner.Y, Size, Size));
+            double module = Size / (SourceQr.Length + 2 * Quiet);
+            var place = new MatrixTransform(module, 0, 0, module, corner.X + Quiet * module, corner.Y + Quiet * module);
+            place.Freeze();
+            dc.PushTransform(place);
+            dc.DrawGeometry(Brushes.Black, null, SourceCode);
+            dc.Pop();
+
+            double x = corner.X + Size + 5;
+            var head = Neon.Text(title, Neon.Heading, 7, color, 88);
+            Neon.DrawText(dc, head, new Point(x, corner.Y), color);
+            var body = Neon.Text(text, Neon.Body, 7, Neon.White, 88);
+            Neon.DrawText(dc, body, new Point(x, corner.Y + head.Height + 3), Neon.White, false);
+        }
+
+        /// <summary>
+        /// The dark modules of a QR code, each 1 x 1
+        /// </summary>
+        private static Geometry QrCode(string[] rows)
+        {
+            var result = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (StreamGeometryContext g = result.Open())
+            {
+                for (int y = 0; y < rows.Length; y++)
+                {
+                    for (int x = 0; x < rows[y].Length; x++)
+                    {
+                        if (rows[y][x] != '#')
+                            continue;
+                        int end = x;
+                        while (end < rows[y].Length && rows[y][end] == '#')
+                            end++;
+
+                        // slightly higher than a row, so no light lines show between the rows
+                        g.BeginFigure(new Point(x, y), true, true);
+                        g.LineTo(new Point(end, y), false, false);
+                        g.LineTo(new Point(end, y + 1.03), false, false);
+                        g.LineTo(new Point(x, y + 1.03), false, false);
+                        x = end;
+                    }
+                }
+            }
+
+            result.Freeze();
+            return result;
         }
 
         // ---------------------------------------------------------------------
         // texts
         // ---------------------------------------------------------------------
+
+        private const string SourceTitleDe = "QUELLCODE";
+
+        private const string SourceDe = "Freie Software,\nLizenz AGPL 3.0:\ngithub.com/C3S/HaveOne";
+
+        private const string SourceTitleEn = "SOURCE CODE";
+
+        private const string SourceEn = "Free software,\nlicense AGPL 3.0:\ngithub.com/C3S/HaveOne";
 
         private const string GuideTitleDe = "WORUM GEHT'S?";
 
@@ -318,7 +419,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             + "verworfen. Es werden keine Kamerabilder, Videos, Tonaufnahmen oder Körperdaten "
             + "gespeichert, und es gibt keine Gesichtserkennung. Das Mikrofon wird nicht benutzt.\n\n"
             + "NICHTS VERLÄSST DIESEN RECHNER\n"
-            + "Die Software läuft nur hier und schickt nichts ins Netz.\n\n"
+            + "HaveOne schickt nichts ins Netz, und dieser Rechner wird offline betrieben. Nach dem "
+            + "Kongress wird seine Festplatte gelöscht.\n\n"
+            + "HINWEIS ZU MICROSOFT\n"
+            + "Wird HaveOne mit einem Kinect-for-Windows-v2-Sensor benutzt, erhebt Microsoft Telemetriedaten "
+            + "(z. B. Betriebssystem, Anzahl der Prozessoren, Grafikchipsatz, Arbeitsspeicher, Gerätetyp, "
+            + "Region, Uhrzeit), um seine Produkte und Dienste zu verbessern. Einzelne Personen werden damit "
+            + "nicht identifiziert. Weil dieser Rechner offline ist, können auch diese Daten ihn nicht verlassen.\n\n"
             + "BADGES\n"
             + "Die QR-Codes sind feste Bilder. Die Badge holt ihr euch mit eurem eigenen Gerät beim "
             + "Badge-System des Congress; diese Installation bekommt davon nichts mit.";
@@ -335,7 +442,13 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             + "camera pictures, videos, sound recordings or body data are stored, and there is no face "
             + "recognition. The microphone is not used.\n\n"
             + "NOTHING LEAVES THIS COMPUTER\n"
-            + "The software only runs here and sends nothing to the network.\n\n"
+            + "HaveOne sends nothing to the network, and this computer is operated offline. After the "
+            + "congress, its disk will be erased.\n\n"
+            + "NOTE ON MICROSOFT\n"   // the wording is prescribed by the license terms of the Kinect SDK 2.0
+            + "When using HaveOne with a Kinect for Windows v2 sensor, Microsoft will collect telemetry data "
+            + "(e.g., operating system, number of processors, graphic chipset, memory, device type, locale, "
+            + "time) in order to improve Microsoft products and services. The data will not be used to identify "
+            + "specific individuals. As this computer is offline, these data cannot leave it either.\n\n"
             + "BADGES\n"
             + "The QR codes are fixed pictures. You collect the badge with your own device from the "
             + "congress badge system; this installation does not learn anything about it.";

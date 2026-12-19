@@ -20,6 +20,7 @@ mkdir -p "$pack"
 cp -r "$out" "$pack/app"
 cp "$here/run.sh" "$pack/run.sh"
 cp "$here/README.md" "$pack/README.md"
+cp "$root/LICENSE" "$root/NOTICE.md" "$pack/"
 chmod +x "$pack/run.sh"
 
 tar -czf "$pack.tar.gz" -C "$here" "$(basename "$pack")"

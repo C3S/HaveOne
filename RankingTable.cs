@@ -1,9 +1,11 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // The ranking of the teams in the current round, as a table over the whole screen. Shown after
 // each match and now and then on the start screen.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

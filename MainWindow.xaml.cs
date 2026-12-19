@@ -1,50 +1,40 @@
-﻿//---------------------------------------------------------------------------------------------------
-// <copyright file="MainWindow.xaml.cs" company="Microsoft">
-//     Copyright (c) Microsoft Corporation.  All rights reserved.
-// </copyright>
-//
-// <Description>
-// This program tracks up to 6 people simultaneously.
-// The gesture detection of the SDK sample this is based on (Visual Gesture Builder, "Seated") has
-// been removed: its result was shown nowhere, but it cost computing time for every tracked person.
-// </Description>
-//----------------------------------------------------------------------------------------------------
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//------------------------------------------------------------------------------
+// The only window: shows the scene, passes the frames of the sensor on to it, and the mouse and
+// the keys to the simulated players.
+//   Esc = quit, F1 / F2 = simulated player 1 / 2, F11 = full screen or window
+//------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
-    using Microsoft.Kinect;
     using System;
     using System.Collections.Generic;
-    using System.Collections.ObjectModel;
     using System.ComponentModel;
     using System.Diagnostics;
     using System.Globalization;
     using System.Windows;
-    using System.Windows.Controls;
     using System.Windows.Input;
-    using System.Windows.Media.Imaging;
     using System.Windows.Threading;
+    using Microsoft.Kinect;
 
-    /// <summary>
-    /// Interaction logic for the MainWindow
-    /// </summary>
-    public partial class MainWindow : Window, INotifyPropertyChanged
+    public partial class MainWindow : Window
     {
-        /// <summary> Active Kinect sensor </summary>
-        private KinectSensor kinectSensor = null;
-        
-        /// <summary> Array for the bodies (Kinect will track up to 6 people simultaneously) </summary>
-        private Body[] bodies = null;
+        private const string SensorDropoutTitle = "Kinect bricht immer wieder ab";
 
-        /// <summary> Reader for body frames </summary>
-        private BodyFrameReader bodyFrameReader = null;
+        private const string SensorDropoutHint = @"Die Kinect war in der letzten Minute {0}-mal nicht verfügbar.
 
-        /// <summary> Current status text to display </summary>
-        private string statusText = null;
+Unter Windows 11 liegt das meist an den Audioverbesserungen des Kinect-Mikrofons. So lässt es sich beheben:
 
-        /// <summary> KinectBodyView object which handles drawing the Kinect bodies to a View box in the UI </summary>
-        private KinectBodyView kinectBodyView = null;
-        
+1. Win + R drücken, „mmsys.cpl“ eingeben und Enter drücken.
+2. Den Reiter „Aufnahme“ öffnen. Fehlt die Kinect in der Liste: rechte Maustaste in die Liste und „Getrennte Geräte anzeigen“ wählen.
+3. „Mikrofonarray (Xbox NUI Sensor)“ doppelklicken und den Reiter „Erweitert“ öffnen.
+4. Den Haken bei „Audioverbesserungen aktivieren“ entfernen und mit OK bestätigen.
+5. Falls unter Einstellungen → System → Sound beim Mikrofonarray „Audioverbesserungen“ oder „Sprachklarheit“ angezeigt wird, dort ebenfalls „Aus“ wählen.
+6. Die Kinect kurz abziehen und wieder anstecken.
+
+Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Windows-Updates kann die Einstellung wieder eingeschaltet sein.";
+
         /// <summary> Time window in which sensor drop-outs are counted </summary>
         private static readonly TimeSpan SensorDropoutWindow = TimeSpan.FromMinutes(1);
 
@@ -92,55 +82,104 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// <summary> Empty frames, there are no Body objects without a sensor </summary>
         private static readonly Body[] NoBodies = new Body[0];
 
-        /// <summary>
-        /// Initializes a new instance of the MainWindow class
-        /// </summary>
+        private readonly KinectSensor sensor = KinectSensor.GetDefault();
+        private readonly BodyFrameReader frames;
+        private readonly Scene scene;
+        private Body[] people = NoBodies;      // the SDK fills the same objects again for every frame
+        private bool noSensorMessageShown;     // at most once per run
+        private bool fullScreen;
+        private bool closed;
+
         public MainWindow()
         {
-            this.PreviewKeyDown += new KeyEventHandler(HandleEsc);
-
-            // Enter fullscreen
-            this.ResizeMode = ResizeMode.NoResize;
-            this.WindowStyle = WindowStyle.None;
-            this.WindowState = WindowState.Normal;
-            this.WindowState = WindowState.Maximized;
-
-            // only one sensor is currently supported
-            this.kinectSensor = KinectSensor.GetDefault();
-            
-            // set IsAvailableChanged event notifier
-            this.kinectSensor.IsAvailableChanged += this.Sensor_IsAvailableChanged;
-
-            // open the sensor
-            this.kinectSensor.Open();
-
-            // set the status text
-            this.StatusText = this.kinectSensor.IsAvailable ? Properties.Resources.RunningStatusText
-                                                            : Properties.Resources.NoSensorStatusText;
-
-            // open the reader for the body frames
-            this.bodyFrameReader = this.kinectSensor.BodyFrameSource.OpenReader();
-
-            // set the BodyFramedArrived event notifier
-            this.bodyFrameReader.FrameArrived += this.Reader_BodyFrameArrived;
-
-            // initialize the BodyViewer object for displaying tracked bodies in the UI
-            this.kinectBodyView = new KinectBodyView(this.kinectSensor);
-
-            // initialize the MainWindow
             this.InitializeComponent();
+            this.scene = new Scene(this.sensor.CoordinateMapper);
+            this.sceneImage.Source = this.scene.Image;
+            this.ShowFullScreen(true);
 
-            // set our data context objects for display in UI
-            this.DataContext = this;
-            this.kinectBodyViewbox.DataContext = this.kinectBodyView;
+            this.sensor.IsAvailableChanged += (s, e) => this.OnSensorChanged();
+            this.frames = this.sensor.BodyFrameSource.OpenReader();
+            this.frames.FrameArrived += (s, e) => this.OnFrame(e.FrameReference);
+            this.sensor.Open();
 
             // mouse as the hand of a simulated player (F1 or F2 -> mouse mode)
             this.PreviewMouseMove += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseDown += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
             this.PreviewMouseUp += (s, e) => this.UpdateSimulatedMouse(e.LeftButton == MouseButtonState.Pressed);
 
-            this.noSensorTimer.Tick += this.NoSensorTimer_Tick;
+            this.noSensorTimer.Tick += (s, e) => this.FeedEmptyFrame();
             this.noSensorTimer.Start();
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            switch (e.Key)
+            {
+                case Key.Escape:
+                    this.Close();
+                    break;
+
+                case Key.F1:
+                case Key.F2:
+                    this.scene.CycleSimulation(e.Key == Key.F1 ? 0 : 1);
+                    this.UpdateSimulatedMouse(Mouse.LeftButton == MouseButtonState.Pressed);
+                    e.Handled = true;
+                    break;
+
+                case Key.F11:
+                    this.ShowFullScreen(!this.fullScreen);
+                    break;
+            }
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (e.Cancel || this.closed)
+                return;
+
+            this.closed = true;
+            this.noSensorTimer.Stop();
+            this.frames.Dispose();
+            this.sensor.Close();
+            this.scene.CloseGrabLog();
+        }
+
+        private void ShowFullScreen(bool on)
+        {
+            this.fullScreen = on;
+
+            // a window that is maximized already would leave the taskbar visible
+            this.WindowState = WindowState.Normal;
+            this.WindowStyle = on ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+            this.ResizeMode = on ? ResizeMode.NoResize : ResizeMode.CanResize;
+            if (on)
+                this.WindowState = WindowState.Maximized;
+        }
+
+        /// <summary>
+        /// A frame of the sensor with everybody it sees
+        /// </summary>
+        private void OnFrame(BodyFrameReference reference)
+        {
+            if (this.closed)
+                return;
+
+            Vector4 floor;
+            using (BodyFrame frame = reference.AcquireFrame())
+            {
+                if (frame == null)
+                    return;   // too late, the next one is there already
+
+                if (this.people.Length != frame.BodyCount)
+                    this.people = new Body[frame.BodyCount];
+                frame.GetAndRefreshBodyData(this.people);
+                floor = frame.FloorClipPlane;
+            }
+
+            this.lastSensorFrame = this.appUptime.Elapsed;
+            this.scene.ShowFrame(this.people, floor);
         }
 
         /// <summary>
@@ -148,155 +187,45 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// only if the sensor was never there: a sensor that drops out for a moment during the
         /// congress should not bring it up.
         /// </summary>
-        private void NoSensorTimer_Tick(object sender, EventArgs e)
+        private void FeedEmptyFrame()
         {
-            if (this.kinectSensor == null || this.kinectBodyView == null)
-                return;
-
-            TimeSpan now = this.appUptime.Elapsed;
-            if (this.kinectSensor.IsAvailable || now - this.lastSensorFrame < NoSensorGrace)
+            if (this.sensor.IsAvailable || this.appUptime.Elapsed - this.lastSensorFrame < NoSensorGrace)
                 return;
 
             if (!this.noSensorMessageShown && !this.sensorWasAvailable)
             {
                 this.noSensorMessageShown = true;
-                this.kinectBodyView.ShowNoSensorMessage(NoSensorMessageSeconds);
+                this.scene.ShowNoSensorMessage(NoSensorMessageSeconds);
             }
 
-            this.kinectBodyView.UpdateBodyFrame(NoBodies, new Vector4());
+            this.scene.ShowFrame(NoBodies, new Vector4());
         }
-
-        /// <summary> True once the message that there is no sensor was shown; at most once per run </summary>
-        private bool noSensorMessageShown = false;
 
         /// <summary>
         /// Passes the mouse position, in scene (depth space) coordinates, to the simulated players
         /// </summary>
         private void UpdateSimulatedMouse(bool leftButtonDown)
         {
-            if (this.kinectBodyView == null || this.sceneImage == null)
+            if (this.scene == null)
                 return;
 
             // the image shows the scene at its natural size inside the Viewbox, so its local
             // coordinates are the scene's coordinates
             Point p = Mouse.GetPosition(this.sceneImage);
             bool inside = p.X >= 0 && p.Y >= 0 && p.X <= this.sceneImage.ActualWidth && p.Y <= this.sceneImage.ActualHeight;
-            foreach (SimulatedPlayer simulation in this.kinectBodyView.Simulations)
+            foreach (SimulatedPlayer simulation in this.scene.Simulations)
                 simulation.SetMouse(p, leftButtonDown, inside);
         }
 
-        private void HandleEsc(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Escape)
-                this.Close();
-            else if (e.Key == Key.F1 || e.Key == Key.F2)
-            {
-                // test aid: simulated player 1 or 2 (off / bot / mouse)
-                this.kinectBodyView.CycleSimulation(e.Key == Key.F1 ? 0 : 1);
-                e.Handled = true;
-                this.UpdateSimulatedMouse(Mouse.LeftButton == MouseButtonState.Pressed);
-            }
-            else if (e.Key == Key.F11)
-            {
-                if (this.WindowState == WindowState.Normal)
-                {
-                    // Enter fullscreen
-                    this.ResizeMode = ResizeMode.NoResize;
-                    this.WindowStyle = WindowStyle.None;
-                    this.WindowState = WindowState.Normal;
-                    this.WindowState = WindowState.Maximized;
-                }
-                else
-                {
-                    // Exit fullscreen
-                    this.ResizeMode = ResizeMode.CanResize;
-                    this.WindowStyle = WindowStyle.SingleBorderWindow;
-                    this.WindowState = WindowState.Normal;
-                }
-            }
-        }
-
         /// <summary>
-        /// INotifyPropertyChangedPropertyChanged event to allow window controls to bind to changeable data
+        /// The sensor came or went; an event that changes nothing does not count as a drop-out
         /// </summary>
-        public event PropertyChangedEventHandler PropertyChanged;
-
-        /// <summary>
-        /// Gets or sets the current status text to display
-        /// </summary>
-        public string StatusText
+        private void OnSensorChanged()
         {
-            get
-            {
-                return this.statusText;
-            }
-
-            set
-            {
-                if (this.statusText != value)
-                {
-                    this.statusText = value;
-
-                    // notify any bound elements that the text has changed
-                    if (this.PropertyChanged != null)
-                    {
-                        this.PropertyChanged(this, new PropertyChangedEventArgs("StatusText"));
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Execute shutdown tasks
-        /// </summary>
-        /// <param name="sender">object sending the event</param>
-        /// <param name="e">event arguments</param>
-        private void MainWindow_Closing(object sender, CancelEventArgs e)
-        {
-            this.noSensorTimer.Stop();
-
-            if (this.bodyFrameReader != null)
-            {
-                // BodyFrameReader is IDisposable
-                this.bodyFrameReader.FrameArrived -= this.Reader_BodyFrameArrived;
-                this.bodyFrameReader.Dispose();
-                this.bodyFrameReader = null;
-            }
-
-            if (this.kinectBodyView != null)
-            {
-                this.kinectBodyView.CloseGrabLog();
-            }
-
-            if (this.kinectSensor != null)
-            {
-                this.kinectSensor.IsAvailableChanged -= this.Sensor_IsAvailableChanged;
-                this.kinectSensor.Close();
-                this.kinectSensor = null;
-            }
-        }
-
-        /// <summary>
-        /// Handles the event when the sensor becomes unavailable (e.g. paused, closed, unplugged).
-        /// </summary>
-        /// <param name="sender">object sending the event</param>
-        /// <param name="e">event arguments</param>
-        private void Sensor_IsAvailableChanged(object sender, IsAvailableChangedEventArgs e)
-        {
-            // on failure, set the status text
-            this.StatusText = this.kinectSensor.IsAvailable ? Properties.Resources.RunningStatusText
-                                                            : Properties.Resources.SensorNotAvailableStatusText;
-
-            // use the sensor's actual state, so an event that does not change it is not counted
-            if (this.kinectSensor.IsAvailable)
-            {
-                this.sensorWasAvailable = true;
-            }
-            else if (this.sensorWasAvailable)
-            {
-                this.sensorWasAvailable = false;
+            bool dropped = this.sensorWasAvailable && !this.sensor.IsAvailable;
+            this.sensorWasAvailable = this.sensor.IsAvailable;
+            if (dropped && !this.closed)
                 this.RegisterSensorDropout();
-            }
         }
 
         /// <summary>
@@ -325,54 +254,16 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             }
 
             this.sensorDropoutHintShown = true;
-            string message = string.Format(CultureInfo.CurrentCulture, Properties.Resources.SensorUnstableMessageFormat, this.sensorDropouts.Count);
+            string message = string.Format(CultureInfo.CurrentCulture, SensorDropoutHint, this.sensorDropouts.Count);
 
             // show the box after the event handler has returned, so the sensor events are not blocked
             this.Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (this.kinectSensor != null)
+                if (!this.closed)
                 {
-                    MessageBox.Show(this, message, Properties.Resources.SensorUnstableCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, message, SensorDropoutTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }));
-        }
-
-        /// <summary>
-        /// Handles the body frame data arriving from the sensor
-        /// </summary>
-        /// <param name="sender">object sending the event</param>
-        /// <param name="e">event arguments</param>
-        private void Reader_BodyFrameArrived(object sender, BodyFrameArrivedEventArgs e)
-        {
-            bool dataReceived = false;
-            Vector4 floor = new Vector4();
-
-            using (BodyFrame bodyFrame = e.FrameReference.AcquireFrame())
-            {
-                if (bodyFrame != null)
-                {
-                    if (this.bodies == null)
-                    {
-                        // creates an array of 6 bodies, which is the max number of bodies that Kinect can track simultaneously
-                        this.bodies = new Body[bodyFrame.BodyCount];
-                    }
-
-                    // The first time GetAndRefreshBodyData is called, Kinect will allocate each Body in the array.
-                    // As long as those body objects are not disposed and not set to null in the array,
-                    // those body objects will be re-used.
-                    bodyFrame.GetAndRefreshBodyData(this.bodies);
-                    floor = bodyFrame.FloorClipPlane;
-                    dataReceived = true;
-                }
-            }
-
-            if (dataReceived)
-            {
-                this.lastSensorFrame = this.appUptime.Elapsed;
-
-                // visualize the new body data
-                this.kinectBodyView.UpdateBodyFrame(this.bodies, floor);
-            }
         }
     }
 }

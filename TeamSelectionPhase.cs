@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // Phase 1: team selection.
 //
@@ -44,7 +46,7 @@
 // color is also the color of their wire frame.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;
@@ -1109,7 +1111,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return;
             }
 
-            // nothing can be seen behind the complete ranking or rally (the rally is drawn by KinectBodyView, see DemoOpacity)
+            // nothing can be seen behind the complete ranking or rally (the rally is drawn by Scene, see DemoOpacity)
             if (this.showPart >= 1 && (this.show == Show.Demo || this.show == Show.Ranking && this.DrawRanking(dc)))
                 return;
 

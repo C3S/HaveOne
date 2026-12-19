@@ -2,7 +2,7 @@
 
 Habitat Augmented Virtuality Experiment One: Using a Kinect One to aid communication on the 40c3's Bits&Bäume / about:freedom habitat.
 
-Based on the DiscreteGestureBasics-WPF sample included in the Kinect SDK 2.0.
+HaveOne started from the DiscreteGestureBasics-WPF sample of the Kinect SDK 2.0; its code has been replaced since.
 
 ## Goal
 
@@ -10,19 +10,19 @@ A Kinect v2 tracks people. A mini moving head, driven via DMX from a Windows PC,
 
 ## Screenshots
 
-Taken with simulated players (F1/F2), without a Kinect. The QR codes of the badges are made unrecognizable.
+Taken with simulated players (F1/F2), without a Kinect. The QR codes of the badges have been made unrecognizable.
 
 | | |
 |---|---|
 | ![Team selection: two players with a logo in their hand, the info text of the team above and the signpost below](Images/Readme/team-selection.png)<br>Team selection with info text and [signpost](#signpost) | ![The game: two wire frames with their paddles in the court, the ball in the middle](Images/Readme/game.png)<br>The game |
-| ![The winner, the latest matches of the two teams and the badges](Images/Readme/winner.png)<br>The winner and the badges | ![Ranking of the test matches with two teams](Images/Readme/ranking.png)<br>Ranking, here of the test matches |
+| ![The winner, the latest matches of the two teams and the badges](Images/Readme/winner.png)<br>The winner and the badges | ![Ranking of the test matches with two teams](Images/Readme/ranking.png)<br>Ranking, here just after the test match |
 
 ## Hardware and software
 
 | Part | Details |
 |---|---|
 | Sensor | Kinect v2 (Xbox One) with Windows adapter |
-| PC | Windows 10 (required by the Kinect SDK 2.0), .NET Framework 4.8 |
+| PC | Windows (required by the Kinect SDK 2.0), .NET Framework 4.8. Demo without Kinect support available as self-contained Linux build |
 | Moving head | "YoKen" 60 W LED mini moving head (spot), 7 colors + white, 7 gobos + open, pan 540°, tilt 205°, 9 or 11 DMX channels |
 | DMX interface | Eurolite USB-DMX512 PRO |
 
@@ -91,9 +91,9 @@ Below the info text of a team, a small floor plan of the habitat shows where the
 
 ## Guide and privacy statement
 
-Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. The texts are in `InfoPages.cs`.
+Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. Both pages also show the address of this repository with a QR code. The texts are in `InfoPages.cs`.
 
-What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` in the data folder) are written no more from 27 December 2026 on (`TelemetryEnds` in `KinectBodyView.cs`); a log that is open at midnight is closed then.
+What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The computer is operated offline, and its disk is erased after the congress. The note on the telemetry of Microsoft is required by the license terms of the Kinect SDK 2.0. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` in the data folder) are written no more from 27 December 2026 on (`TelemetryEnds` in `Scene.cs`); a log that is open at midnight is closed then.
 
 ## Setup
 
@@ -163,3 +163,7 @@ To check: the sign of `right`/`dx` (handedness is easy to mix up), and the zero 
 3. Add calibration and smoothing.
 4. Add gestures (color, gobo, dimmer).
 5. Optional: a ceiling projector for a real avatar, with the moving head as accent light.
+
+## License
+
+GNU Affero General Public License, version 3 or later, see [LICENSE](LICENSE), with an additional permission for the Kinect SDK. The logos of the assemblies, the fonts and the plan of the hall are not covered by it, see [NOTICE.md](NOTICE.md).

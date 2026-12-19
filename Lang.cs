@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // German and English: the congress is bilingual, so is the installation.
 //
@@ -10,7 +12,7 @@
 // and the privacy statement, are shown in both languages side by side instead (see InfoPages).
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Diagnostics;

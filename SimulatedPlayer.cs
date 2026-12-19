@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // Test aid: a simulated person, who becomes player 1 (on the left side) or player 2 (on the
 // right side). Player 1 is the mirror image of player 2: what is said about the right hand of
@@ -27,7 +29,7 @@
 // assignment, grabbing, drawing), with its own TrackingId and wire frame color.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

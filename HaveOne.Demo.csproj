@@ -28,9 +28,9 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>HaveOne</AssemblyName>
-    <RootNamespace>Microsoft.Samples.Kinect.DiscreteGestureBasics</RootNamespace>
-    <StartupObject>Microsoft.Samples.Kinect.DiscreteGestureBasics.App</StartupObject>
-    <ApplicationIcon>Images\Kinect.ico</ApplicationIcon>
+    <RootNamespace>HaveOne</RootNamespace>
+    <StartupObject>HaveOne.App</StartupObject>
+    <ApplicationIcon>Images\HaveOne.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>7.3</LangVersion>
     <!-- Properties\AssemblyInfo.cs is in the sources -->
@@ -52,7 +52,7 @@
     <Resource Include="Assemblies.xml" />
     <Resource Include="Floorplan.xml" />
     <Resource Include="Images\Assemblies\*.png" />
-    <Resource Include="Images\Kinect.ico" />
+    <Resource Include="Images\HaveOne.ico" />
     <Resource Include="Fonts\*.ttf" />
   </ItemGroup>
 

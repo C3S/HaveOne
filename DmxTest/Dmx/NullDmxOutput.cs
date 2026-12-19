@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 namespace HaveOne.Dmx
 {
     /// <summary>Trockenlauf ohne Hardware: haelt nur den Puffer.</summary>

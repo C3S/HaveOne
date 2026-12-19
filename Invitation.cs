@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // After a game with spectators, the players have made room (see TeamSelectionPhase.Restart).
 // Now people are asked whether they want to play, in a speech bubble at the head of whoever is
@@ -9,7 +11,7 @@
 // It ends when both places are taken or nobody reacts.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

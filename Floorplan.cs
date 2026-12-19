@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //------------------------------------------------------------------------------
 // Signpost: a small floor plan of the habitat with the place of an assembly and the place
 // of HaveOne ("you are here"). Drawn in layers from Floorplan.xml: the areas of the
@@ -5,7 +7,7 @@
 // plan can show more than one assembly.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
     using System;
     using System.Collections.Generic;

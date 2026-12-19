@@ -1,83 +1,52 @@
-﻿//------------------------------------------------------------------------------
-// <copyright file="KinectBodyView.cs" company="Microsoft">
-//     Copyright (c) Microsoft Corporation.  All rights reserved.
-// </copyright>
+// SPDX-FileCopyrightText: 2025-2026 Thomas Mielke
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//------------------------------------------------------------------------------
+// What is on the screen: takes the frames of the sensor, keeps track of the hands and the logos they
+// hold, runs the phases (team selection, calibration, game) and draws them with the wire frames of
+// the people on top. Everything is in the coordinates of the depth picture of the sensor.
 //------------------------------------------------------------------------------
 
-namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
+namespace HaveOne
 {
-    using Microsoft.Kinect;
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
     using System.Globalization;
     using System.IO;
-    using System.Security.Policy;
     using System.Windows;
     using System.Windows.Media;
-    using System.Windows.Media.Imaging;
     using System.Windows.Media.Media3D;
-    using System.Xml.Linq;
+    using Microsoft.Kinect;
 
-    /// <summary>
-    /// Visualizes the Kinect Body stream for display in the UI
-    /// </summary>
-    public sealed class KinectBodyView
+    public sealed class Scene
     {
+        // --- size of the scene: the depth picture of a Kinect v2 ---
+        private const int SceneWidth = 512;
+        private const int SceneHeight = 424;
+
+        // --- wire frames ---
+        private const double OpenHandRadius = 16;
+        private const double JointRadius = 3;
+        private const double LineWidth = 1.8;
+        private const float NearestZ = 0.1f;   // joints the sensor guesses may seem to be behind it
 
         /// <summary>
-        /// Radius of drawn hand circles
+        /// Lines of a wire frame, each from joint to joint; the head is a circle on the neck
         /// </summary>
-        private const double HandSize = 16;
+        private static readonly JointType[][] Lines =
+        {
+            new[] { JointType.Neck, JointType.SpineShoulder, JointType.SpineMid, JointType.SpineBase },
+            new[] { JointType.SpineShoulder, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.WristLeft, JointType.HandLeft, JointType.HandTipLeft },
+            new[] { JointType.SpineShoulder, JointType.ShoulderRight, JointType.ElbowRight, JointType.WristRight, JointType.HandRight, JointType.HandTipRight },
+            new[] { JointType.WristLeft, JointType.ThumbLeft },
+            new[] { JointType.WristRight, JointType.ThumbRight },
+            new[] { JointType.SpineBase, JointType.HipLeft, JointType.KneeLeft, JointType.AnkleLeft, JointType.FootLeft },
+            new[] { JointType.SpineBase, JointType.HipRight, JointType.KneeRight, JointType.AnkleRight, JointType.FootRight }
+        };
 
-        /// <summary>
-        /// Thickness of drawn joint lines
-        /// </summary>
-        private const double JointThickness = 3;
-
-        /// <summary>
-        /// Constant for clamping Z values of camera space points from being negative
-        /// </summary>
-        private const float InferredZPositionClamp = 0.1f;
-
-
-
-
-
-        /// <summary>
-        /// Drawing group for body rendering output
-        /// </summary>
-        private DrawingGroup drawingGroup;
-
-        /// <summary>
-        /// Drawing image that we will display
-        /// </summary>
-        private DrawingImage imageSource;
-
-        /// <summary>
-        /// Coordinate mapper to map one type of point to another
-        /// </summary>
-        private CoordinateMapper coordinateMapper = null;
-
-        /// <summary>
-        /// definition of bones
-        /// </summary>
-        private List<Tuple<JointType, JointType>> bones;
-
-        /// <summary>
-        /// Width of display (depth space)
-        /// </summary>
-        private int displayWidth;
-
-        /// <summary>
-        /// Height of display (depth space)
-        /// </summary>
-        private int displayHeight;
-
-        /// <summary>
-        /// List of colors for each body tracked
-        /// </summary>
-        private List<Color> bodyColors;
+        private readonly CoordinateMapper mapper;
+        private readonly DrawingGroup picture = new DrawingGroup();
+        private readonly Geometry frame = new RectangleGeometry(new Rect(0, 0, SceneWidth, SceneHeight));
 
         /// <summary>
         /// Arm stretched out sideways: least horizontal distance and largest vertical distance
@@ -86,93 +55,27 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private const double ArmOutLength = 0.75;
         private const double ArmOutHeight = 0.3;
 
-        /// <summary>
-        /// Initializes a new instance of the KinectBodyView class
-        /// </summary>
-        /// <param name="kinectSensor">Active instance of the KinectSensor</param>
-        public KinectBodyView(KinectSensor kinectSensor)
+        /// <param name="mapper">knows the lens of the sensor, see ToDepth</param>
+        public Scene(CoordinateMapper mapper)
         {
-            if (kinectSensor == null)
-            {
-                throw new ArgumentNullException("kinectSensor");
-            }
-
-            // get the coordinate mapper
-            this.coordinateMapper = kinectSensor.CoordinateMapper;
-
-            // get the depth (display) extents
-            FrameDescription frameDescription = kinectSensor.DepthFrameSource.FrameDescription;
-
-            // get size of joint space
-            this.displayWidth = frameDescription.Width;
-            this.displayHeight = frameDescription.Height;
-
-            // a bone defined as a line between two joints
-            this.bones = new List<Tuple<JointType, JointType>>();
-
-            // Torso
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.Head, JointType.Neck));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.Neck, JointType.SpineShoulder));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineShoulder, JointType.SpineMid));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineMid, JointType.SpineBase));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineShoulder, JointType.ShoulderRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineShoulder, JointType.ShoulderLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineBase, JointType.HipRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.SpineBase, JointType.HipLeft));
-
-            // Right Arm
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.ShoulderRight, JointType.ElbowRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.ElbowRight, JointType.WristRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.WristRight, JointType.HandRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.HandRight, JointType.HandTipRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.WristRight, JointType.ThumbRight));
-
-            // Left Arm
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.ShoulderLeft, JointType.ElbowLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.ElbowLeft, JointType.WristLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.WristLeft, JointType.HandLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.HandLeft, JointType.HandTipLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.WristLeft, JointType.ThumbLeft));
-
-            // Right Leg
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.HipRight, JointType.KneeRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.KneeRight, JointType.AnkleRight));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.AnkleRight, JointType.FootRight));
-
-            // Left Leg
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.HipLeft, JointType.KneeLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.KneeLeft, JointType.AnkleLeft));
-            this.bones.Add(new Tuple<JointType, JointType>(JointType.AnkleLeft, JointType.FootLeft));
-
-            // populate body colors, one for each BodyIndex
-            this.bodyColors = new List<Color>(Neon.BodyColors);
+            this.mapper = mapper;
+            this.frame.Freeze();
+            this.Image = new DrawingImage(this.picture);
 
             this.tournament = new Tournament(Path.Combine(Tournament.Folder, "matches.csv"));
             this.testTournament = new Tournament(Path.Combine(Tournament.Folder, "matches-test.csv"));
-            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, this.displayWidth, this.displayHeight) { TestTournament = this.testTournament };
-            this.calibration = new CalibrationPhase(this.displayWidth, this.displayHeight, this.Project);
-            this.pong = new PongPhase(this.displayWidth, this.displayHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
-            this.demo = new DemoRally(this.displayWidth, this.displayHeight);
-            this.Simulations = new[] { new SimulatedPlayer(0, this.displayWidth, this.displayHeight), new SimulatedPlayer(1, this.displayWidth, this.displayHeight) };
+            this.phase = new TeamSelectionPhase(HabitatAssembly.LoadAll(), this.tournament, SceneWidth, SceneHeight) { TestTournament = this.testTournament };
+            this.calibration = new CalibrationPhase(SceneWidth, SceneHeight, this.Project);
+            this.pong = new PongPhase(SceneWidth, SceneHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
+            this.demo = new DemoRally(SceneWidth, SceneHeight);
+            this.Simulations = new[] { new SimulatedPlayer(0, SceneWidth, SceneHeight), new SimulatedPlayer(1, SceneWidth, SceneHeight) };
             this.OpenGrabLog();
-
-            // Create the drawing group we'll use for drawing
-            this.drawingGroup = new DrawingGroup();
-
-            // Create an image source that we can use in our image control
-            this.imageSource = new DrawingImage(this.drawingGroup);
         }
 
         /// <summary>
-        /// Gets the bitmap to display
+        /// Always shows the latest frame
         /// </summary>
-        public ImageSource ImageSource
-        {
-            get
-            {
-                return this.imageSource;
-            }
-        }
+        public ImageSource Image { get; private set; }
 
         /// <summary>
         /// Phase 1: team selection (owns the assemblies and their logos)
@@ -286,12 +189,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private readonly Stopwatch clock = Stopwatch.StartNew();
 
         /// <summary>
-        /// Updates the body array with new information from the sensor
-        /// Should be called whenever a new BodyFrameArrivedEvent occurs
+        /// Takes the next frame: to be called about 30 times per second, also while nobody is there
         /// </summary>
-        /// <param name="bodies">Array of bodies to update</param>
+        /// <param name="bodies">places for people, those that are not tracked are ignored</param>
         /// <param name="floor">floor plane of the frame, all 0 if unknown</param>
-        public void UpdateBodyFrame(Body[] bodies, Vector4 floor)
+        public void ShowFrame(Body[] bodies, Vector4 floor)
         {
             this.frameNumber++;
             if ((this.grabLog != null || this.frameLog != null) && !TelemetryAllowed)
@@ -305,7 +207,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             try
             {
-                this.DrawBodyFrame(bodies, floor);
+                this.Advance(bodies, floor);
                 this.LogFrame(bodies, floor, null);
             }
             catch (Exception ex)
@@ -319,7 +221,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// Updates hands, grabs and the phase for one body frame, then draws the scene:
         /// phase (areas, info, logos) first, skeletons and hands on top
         /// </summary>
-        private void DrawBodyFrame(Body[] bodies, Vector4 floor)
+        private void Advance(Body[] bodies, Vector4 floor)
         {
             long now = this.clock.ElapsedMilliseconds;
             double dt = this.lastFrameMs < 0 ? 0 : (now - this.lastFrameMs) / 1000.0;
@@ -341,7 +243,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 {
                     TrackingId = body.TrackingId,
                     X = jointPoints[JointType.SpineMid].X,
-                    Color = this.bodyColors[i],
+                    Color = Neon.BodyColors[i % Neon.BodyColors.Length],
                     LeftArmUp = IsArmUp(body, jointPoints, JointType.ShoulderLeft, JointType.ElbowLeft, JointType.HandLeft),
                     RightArmUp = IsArmUp(body, jointPoints, JointType.ShoulderRight, JointType.ElbowRight, JointType.HandRight),
                     ArmsOut = AreArmsOut(body, jointPoints),
@@ -471,10 +373,11 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             this.UpdateView(dt);
 
             // --- draw ---
-            using (DrawingContext dc = this.drawingGroup.Open())
+            using (DrawingContext dc = this.picture.Open())
             {
-                // Draw a background to set the render size
-                dc.DrawRectangle(Brushes.Black, null, new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
+                // the picture always has the same size, whatever sticks out of the scene
+                dc.PushClip(this.frame);
+                dc.DrawGeometry(Brushes.Black, null, this.frame);
 
                 if (players != null && this.pong.IsRunning)
                     this.pong.Draw(dc, players);
@@ -498,7 +401,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                     Color color = this.phase.SpectatorColor(t.Item1.TrackingId, now);
                     Dictionary<JointType, Point> points = this.OnScreen(t.Item1.Joints, t.Item2);
-                    this.DrawBody(Tracked(t.Item1), points, dc, color);
+                    this.DrawFigure(Tracked(t.Item1), points, dc, color);
 
                     // hands only while they can grab a logo or press a button
                     if (players == null && (this.phase.MayBrowse(t.Item1.TrackingId) || this.phase.MayUseInfo(t.Item1.TrackingId)))
@@ -515,7 +418,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                         continue;
                     Color color = this.phase.PlayerColor(player);
                     Dictionary<JointType, Point> points = this.OnScreen(JointsOnCourt(players, player) ?? t.Item1.Joints, t.Item2);
-                    this.DrawBody(Tracked(t.Item1), points, dc, color);
+                    this.DrawFigure(Tracked(t.Item1), points, dc, color);
                     this.DrawHand(t.Item1.TrackingId, t.Item1.HandLeftState, true, points[JointType.HandLeft], color, dc);
                     this.DrawHand(t.Item1.TrackingId, t.Item1.HandRightState, false, points[JointType.HandRight], color, dc);
                 }
@@ -534,9 +437,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
                 this.DrawNote(dc);
                 this.DrawNoSensorMessage(dc, now);
-
-                // prevent drawing outside of our render area
-                this.drawingGroup.ClipGeometry = new RectangleGeometry(new Rect(0.0, 0.0, this.displayWidth, this.displayHeight));
+                dc.Pop();
             }
         }
 
@@ -615,7 +516,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             int player = this.phase.PlayerOf(simulation.Id);
             Color color = player >= 0 ? this.phase.PlayerColor(player) : this.phase.SpectatorColor(simulation.Id, now);
-            this.DrawBody(jt => true, joints, dc, color);
+            this.DrawFigure(jt => true, joints, dc, color);
             if (player >= 0)
                 this.DrawHand(simulation.Id, simulation.HandState, simulation.HandJoint == JointType.HandLeft, joints[simulation.HandJoint], color, dc);
 
@@ -632,7 +533,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private void DrawDemoFigure(DrawingContext dc, SimulatedPlayer bot, Dictionary<JointType, Point> joints, Color color)
         {
-            this.DrawBody(jt => true, joints, dc, color);
+            this.DrawFigure(jt => true, joints, dc, color);
             this.DrawHand(bot.Id, bot.HandState, true, joints[JointType.HandLeft], color, dc);
             this.DrawHand(bot.Id, bot.HandState, false, joints[JointType.HandRight], color, dc);
         }
@@ -687,8 +588,8 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
 
             if (label.Length == 0)
                 return;
-            var text = Neon.Text(label, Neon.Body, 7, Neon.WithAlpha(SimulatedPlayer.BodyColor, 200), this.displayWidth, TextAlignment.Center);
-            Neon.DrawText(dc, text, new Point(0, this.displayHeight - 11), SimulatedPlayer.BodyColor, false);
+            var text = Neon.Text(label, Neon.Body, 7, Neon.WithAlpha(SimulatedPlayer.BodyColor, 200), SceneWidth, TextAlignment.Center);
+            Neon.DrawText(dc, text, new Point(0, SceneHeight - 11), SimulatedPlayer.BodyColor, false);
         }
 
         // ---------------------------------------------------------------------
@@ -719,12 +620,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             if (left <= 0)
                 return;
 
-            double width = this.displayWidth - 80;
+            double width = SceneWidth - 80;
             var title = Neon.Text(NoSensorTitle, Neon.Heading, 11, Neon.White, width, TextAlignment.Center);
             var hint = Neon.Text(NoSensorHint, Neon.Body, 7.5, SimulatedPlayer.BodyColor, width, TextAlignment.Center);
             const double Gap = 8, Padding = 10;
             double height = title.Height + Gap + hint.Height;
-            double top = (this.displayHeight - height) / 2;
+            double top = (SceneHeight - height) / 2;
 
             dc.PushOpacity(Math.Min(1.0, left / (double)NoSensorFadeMs));
             var box = new Rect(40 - Padding, top - Padding, width + 2 * Padding, height + 2 * Padding);
@@ -779,7 +680,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 return this.ProjectToDepth(p);
 
             // between the headline or score and the line of text at the bottom
-            Point behind = court.FromBehind(p, new Rect(8, 48, this.displayWidth - 16, this.displayHeight - 48 - 30));
+            Point behind = court.FromBehind(p, new Rect(8, 48, SceneWidth - 16, SceneHeight - 48 - 30));
             if (this.viewPart >= 1)
                 return behind;
 
@@ -808,7 +709,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             foreach (var entry in joints)
             {
                 CameraSpacePoint p = entry.Value.Position;
-                points[entry.Key] = this.Project(new Point3D(p.X, p.Y, Math.Max(InferredZPositionClamp, p.Z)));
+                points[entry.Key] = this.Project(new Point3D(p.X, p.Y, Math.Max(NearestZ, p.Z)));
             }
 
             return points;
@@ -832,64 +733,55 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         /// </summary>
         private Point ToDepth(CameraSpacePoint p)
         {
-            DepthSpacePoint d = this.coordinateMapper.MapCameraPointToDepthSpace(p);
+            DepthSpacePoint d = this.mapper.MapCameraPointToDepthSpace(p);
             if (!float.IsInfinity(d.X) && !float.IsInfinity(d.Y) || p.Z <= 0)
                 return new Point(d.X, d.Y);
 
-            return new Point(this.displayWidth / 2.0 + DepthFocalLength * p.X / p.Z,
-                             this.displayHeight / 2.0 - DepthFocalLength * p.Y / p.Z);
+            return new Point(SceneWidth / 2.0 + DepthFocalLength * p.X / p.Z,
+                             SceneHeight / 2.0 - DepthFocalLength * p.Y / p.Z);
         }
 
         /// <summary>
-        /// Converts the joint positions of a body to depth (display) space
+        /// Where the joints are in the picture of the sensor
         /// </summary>
         private Dictionary<JointType, Point> MapJoints(IReadOnlyDictionary<JointType, Joint> joints)
         {
-            var jointPoints = new Dictionary<JointType, Point>();
-            foreach (var entry in joints)
+            var result = new Dictionary<JointType, Point>(joints.Count);
+            foreach (var joint in joints)
             {
-                // sometimes the depth(Z) of an inferred joint may show as negative
-                // clamp down to 0.1f to prevent coordinatemapper from returning (-Infinity, -Infinity)
-                CameraSpacePoint position = entry.Value.Position;
-                if (position.Z < 0)
-                {
-                    position.Z = InferredZPositionClamp;
-                }
-
-                jointPoints[entry.Key] = this.ToDepth(position);
+                CameraSpacePoint p = joint.Value.Position;
+                p.Z = Math.Max(NearestZ, p.Z);
+                result[joint.Key] = this.ToDepth(p);
             }
 
-            return jointPoints;
+            return result;
         }
 
         /// <summary>
-        /// Draws a body
+        /// Draws a wire frame. Joints the sensor only guesses, hidden or out of view, are often far
+        /// off, so they are left out together with their lines.
         /// </summary>
-        /// <param name="joints">joints to draw</param>
-        /// <param name="jointPoints">translated positions of joints to draw</param>
-        /// <param name="drawingContext">drawing context to draw to</param>
-        /// <param name="drawingPen">specifies color to draw a specific body</param>
-        private void DrawBody(Func<JointType, bool> isTracked, IDictionary<JointType, Point> jointPoints, DrawingContext drawingContext, Color color)
+        /// <param name="isSeen">whether the sensor sees a joint</param>
+        /// <param name="at">where the joints are on the screen</param>
+        private void DrawFigure(Func<JointType, bool> isSeen, IDictionary<JointType, Point> at, DrawingContext dc, Color color)
         {
-            // Draw the bones
-            foreach (var bone in this.bones)
+            foreach (JointType[] line in Lines)
             {
-                if (bone.Item1 != JointType.Head && bone.Item2 != JointType.Head)
-                    this.DrawBone(isTracked, jointPoints, bone.Item1, bone.Item2, drawingContext, color);
-                else if (isTracked(JointType.Head) && isTracked(JointType.Neck))
+                for (int i = 1; i < line.Length; i++)
                 {
-                    // Draw head
-                    int headSize = (int)Math.Sqrt(Math.Pow(jointPoints[JointType.Head].X - jointPoints[JointType.Neck].X, 2)
-                                                + Math.Pow(jointPoints[JointType.Head].Y - jointPoints[JointType.Neck].Y, 2));
-                    Neon.Circle(drawingContext, jointPoints[JointType.Head], headSize, color, 1.8);
+                    if (isSeen(line[i - 1]) && isSeen(line[i]))
+                        Neon.Line(dc, at[line[i - 1]], at[line[i]], color, LineWidth);
                 }
             }
- 
-            // Draw the joints; inferred joints are only guesses of the sensor and often far off, so skip them
-            foreach (JointType jointType in jointPoints.Keys)
+
+            if (isSeen(JointType.Head) && isSeen(JointType.Neck))
+                Neon.Circle(dc, at[JointType.Head], Math.Floor((at[JointType.Head] - at[JointType.Neck]).Length), color, LineWidth);
+
+            Brush dot = Neon.Brush(color);
+            foreach (var joint in at)
             {
-                if (jointType != JointType.Head && isTracked(jointType))
-                    drawingContext.DrawEllipse(Neon.Brush(color), null, jointPoints[jointType], JointThickness, JointThickness);
+                if (joint.Key != JointType.Head && isSeen(joint.Key))
+                    dc.DrawEllipse(dot, null, joint.Value, JointRadius, JointRadius);
             }
         }
 
@@ -900,27 +792,6 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         {
             var joints = body.Joints;
             return jt => joints[jt].TrackingState == TrackingState.Tracked;
-        }
-
-        /// <summary>
-        /// Draws one bone of a body (joint to joint)
-        /// </summary>
-        /// <param name="joints">joints to draw</param>
-        /// <param name="jointPoints">translated positions of joints to draw</param>
-        /// <param name="jointType0">first joint of bone to draw</param>
-        /// <param name="jointType1">second joint of bone to draw</param>
-        /// <param name="drawingContext">drawing context to draw to</param>
-        /// /// <param name="drawingPen">specifies color to draw a specific bone</param>
-        private void DrawBone(Func<JointType, bool> isTracked, IDictionary<JointType, Point> jointPoints, JointType jointType0, JointType jointType1, DrawingContext drawingContext, Color color)
-        {
-            // Only draw bones the sensor actually sees: inferred joints (hidden or out of view)
-            // are guesses and produce lines into nowhere
-            if (!isTracked(jointType0) || !isTracked(jointType1))
-            {
-                return;
-            }
-
-            Neon.Line(drawingContext, jointPoints[jointType0], jointPoints[jointType1], color, 1.8);
         }
 
         /// <summary>
@@ -1062,12 +933,12 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
             // open = wide thin ring
             if (holding || handState == HandState.Closed)
             {
-                Neon.Circle(drawingContext, handPosition, HandSize * 0.6, color, 2);
-                drawingContext.DrawEllipse(Neon.Brush(color, 160), null, handPosition, HandSize * 0.3, HandSize * 0.3);
+                Neon.Circle(drawingContext, handPosition, OpenHandRadius * 0.6, color, 2);
+                drawingContext.DrawEllipse(Neon.Brush(color, 160), null, handPosition, OpenHandRadius * 0.3, OpenHandRadius * 0.3);
             }
             else if (handState == HandState.Open || handState == HandState.Lasso)
             {
-                Neon.Circle(drawingContext, handPosition, HandSize, color, 0.8);
+                Neon.Circle(drawingContext, handPosition, OpenHandRadius, color, 0.8);
             }
         }
 
@@ -1155,7 +1026,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         private long frameNumber = 0;
 
         /// <summary>
-        /// Writes one line per call of UpdateBodyFrame, also when nobody is tracked,
+        /// Writes one line per call of ShowFrame, also when nobody is tracked,
         /// plus the full exception text if drawing the frame failed.
         /// </summary>
         private void LogFrame(Body[] bodies, Vector4 floor, string error)
@@ -1287,7 +1158,7 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
         }
 
         /// <summary>
-        /// Closes the grab log file
+        /// Writes what is left of the logs to the disk; there are no more lines after that
         /// </summary>
         public void CloseGrabLog()
         {
@@ -1303,6 +1174,5 @@ namespace Microsoft.Samples.Kinect.DiscreteGestureBasics
                 this.frameLog = null;
             }
         }
-
     }
 }

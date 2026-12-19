@@ -38,7 +38,7 @@ DefaultDirName={autopf}\HaveOne
 DefaultGroupName=HaveOne
 UsePreviousAppDir=yes
 UninstallDisplayIcon={app}\{#AppExe}
-SetupIconFile=Images\Kinect.ico
+SetupIconFile=Images\HaveOne.ico
 OutputDir=Setup
 OutputBaseFilename=HaveOne-Setup-{#AppVersion}
 ; the Kinect for Windows SDK 2.0 needs Windows 8 or later; the app is built for 64 bit only
@@ -85,6 +85,8 @@ Source: "{#BuildDir}\{#AppExe}.config"; DestDir: {app}; Flags: ignoreversion
 ; signed by Microsoft
 Source: "{#BuildDir}\Microsoft.Kinect.dll"; DestDir: {app}; Flags: ignoreversion
 Source: "README.md"; DestDir: {app}; Flags: ignoreversion
+Source: "LICENSE"; DestDir: {app}; Flags: ignoreversion
+Source: "NOTICE.md"; DestDir: {app}; Flags: ignoreversion
 Source: "Fonts\OFL-*.txt"; DestDir: {app}\Fonts; Flags: ignoreversion
 Source: "{#KinectSdk}Redist\{#KinectRuntime}"; DestDir: {tmp}; Flags: deleteafterinstall; Tasks: kinectruntime
 
