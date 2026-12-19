@@ -8,7 +8,7 @@
   logo  : image path inside the project (Build Action: Resource), square PNG
   url   : website, if known
   info  : short description, written for the installation (own wording, based on the
-          assemblies' self-descriptions in the 39C3 hub and their websites); German, and
+          assemblies' self-descriptions in the 40C3 hub and their websites); German, and
           the same in English with lang="en"
 
   Entries with an empty <info/> still need a text; their logos are generated text badges.
