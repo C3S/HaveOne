@@ -142,8 +142,4 @@
     <name>klimaux</name>
     <info/>
   </assembly>
-  <assembly id="anarchistisches_buffet" short="Anarch. Buffet" logo="Images/Assemblies/anarchistisches_buffet.png" url="">
-    <name>Anarchistisches Buffet &amp; Bar</name>
-    <info/>
-  </assembly>
 </assemblies>
