@@ -19,6 +19,12 @@ namespace HaveOne.Dmx
         /// <summary>Setzt einen Kanal. <paramref name="channel"/> ist 1-basiert (1..512).</summary>
         void Set(int channel, byte value);
 
+        /// <summary>
+        /// Setzt mehrere aufeinanderfolgende Kanaele auf einmal: Es wird kein Frame gesendet, in dem
+        /// erst ein Teil davon neu ist (z. B. Pan grob neu, Pan fein noch alt).
+        /// </summary>
+        void Set(int firstChannel, byte[] values);
+
         /// <summary>Liest einen Kanal aus dem Puffer. 1-basiert (1..512).</summary>
         byte Get(int channel);
 

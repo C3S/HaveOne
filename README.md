@@ -6,7 +6,7 @@ HaveOne started from the DiscreteGestureBasics-WPF sample of the Kinect SDK 2.0;
 
 ## Goal
 
-A Kinect v2 tracks people. A mini moving head, driven via DMX from a Windows PC, follows a person with its light spot on the floor and reacts to gestures (color, gobo, dimmer). There is no fog machine: the effect is a gobo symbol projected onto the floor.
+A Kinect v2 tracks people. Two of them play 3D-Pong on the screen for a team of the habitat, and a mini moving head, driven via DMX from a Windows PC, brings the game onto the floor: the shadow of the ball, the edge of the court, the winner. There is no fog machine, only the spot on the floor can be seen.
 
 ## Screenshots
 
@@ -47,7 +47,7 @@ Channel table, fixture menu and addressing: see [DmxTest/README.md](DmxTest/READ
 ## Projects
 
 - `HaveOne.sln` / `HaveOne.csproj`: the Kinect application (WPF, .NET Framework 4.8, Kinect SDK 2.0).
-- [`DmxTest/`](DmxTest/): stand-alone console tool that drives the moving head from the keyboard, to test the DMX interface without the Kinect. Same target framework and C# 7.3, so the classes in `DmxTest/Dmx/` (`IDmxOutput`, `EnttecProOutput`, `MovingHead`) can be used in the WPF project unchanged.
+- [`DmxTest/`](DmxTest/): stand-alone console tool that drives the moving head from the keyboard, to test the DMX interface without the Kinect. Same target framework and C# 7.3, because the WPF project uses the classes in `DmxTest/Dmx/` (`IDmxOutput`, `EnttecProOutput`, `MovingHead`), too.
 
 ```powershell
 dotnet build DmxTest\DmxTest.csproj
@@ -76,7 +76,8 @@ Everything is kept in `Documents\HaveOne` (or the folder in the environment vari
 |---|---|
 | `matches.csv` | one line per finished match, written to the disk as soon as it is decided. May be corrected by hand while the app is not running. |
 | `matches-test.csv` | matches with simulated players (F1/F2), which do not count |
-| `logs\` | wire frame logs for development, until 26 December 2026 (see below) |
+| `spot.xml` | settings and calibration of the [moving head](#moving-head); only written by the calibration |
+| `logs\` | wire frame and spot logs for development, until 26 December 2026 (see below) |
 | `badges\teilgenommen.png`, `badges\gewinner.png` | pictures of the QR codes; not in the repository, because whoever has the codes can collect the badges. Read when the app starts. |
 
 The rules are constants in `Tournament.cs`, the display times in `PongPhase.cs` and `TeamSelectionPhase.cs`.
@@ -93,7 +94,7 @@ Below the info text of a team, a small floor plan of the habitat shows where the
 
 Two buttons at the bottom of the frame with the logos open a guide ("?") and the privacy statement (padlock), German on the left and English on the right. They are pressed like logos are grabbed: a fist on the button; an open hand over it lights it up and says so. The page fades in over the whole screen; a fist on the same button closes it, on the other one switches to the other page. It also closes when somebody raises an arm, when nobody has been seen for 5 seconds, and after 5 minutes. Players can always use the buttons, spectators while a player area is free. Both pages also show the address of this repository with a QR code. The texts are in `InfoPages.cs`.
 
-What the privacy statement says has to stay true: only the tournament files above are written, and nothing is sent anywhere. The computer is operated offline, and its disk is erased after the congress. The note on the telemetry of Microsoft is required by the license terms of the Kinect SDK 2.0. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv` in the data folder) are written no more from 27 December 2026 on (`TelemetryEnds` in `Scene.cs`); a log that is open at midnight is closed then.
+What the privacy statement says has to stay true: while visitors are there, only the tournament files above are written, and nothing is sent anywhere. The computer is operated offline, and its disk is erased after the congress. The note on the telemetry of Microsoft is required by the license terms of the Kinect SDK 2.0. The wire frame logs for development (`logs\grab-*.csv`, `logs\frames-*.csv`, `logs\spot-*.csv` in the data folder) are written no more from 27 December 2026 on (`TelemetryEnds` in `Scene.cs`); a log that is open at midnight is closed then.
 
 ## Setup
 
@@ -106,63 +107,81 @@ msbuild HaveOne.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64
 
 The setup and `HaveOne.exe` are signed with the sign tool `winsdk10sha256` configured in the Inno Setup IDE (Tools > Configure Sign Tools). For a test without signing: `ISCC /DNoSign HaveOne.iss`.
 
+## Moving head
+
+The spot lights up the floor in front of the installation. What it shows depends on what is on the screen (`SpotDirector.cs`, chosen in `Scene.DirectSpot`):
+
+| On the screen | On the floor |
+|---|---|
+| Game, and the rallies of the bots on the start screen | the light green shadow of the ball, between the real players |
+| Signpost of a team | the own place in red in front of the installation, pulsing together with the marker in the plan |
+| Somebody is asked to play | faint and shaking at their feet; if two are meant, by turns |
+| Setting up the court | along the edge of the court again and again, each player's side in their color |
+| The winner | circles around their feet in their color and flickers (at most three times per second, as faster flashes may cause seizures) |
+
+Otherwise the lamp is dark. It is also dark on the way from one of these to the next, and while a wheel turns. Only on the way along the edge of the court it never goes out: the fixture cannot mix colors, so the color wheel turns halfway between the players. Violet players get blue light.
+
+The interface is found by itself (the first FTDI chip "FT232R") and again after it was unplugged. Without it, and before the first calibration, everything else works the same.
+
+### Where to put it
+
+- Hanging is best, **not straight above the court**: below the lamp the pan motor has to turn fast for a small way on the floor.
+- It **cannot stand upright**: with a tilt range of 205° the beam only gets 12.5° below the horizon, so at a height of 1 m it reaches the floor 4.5 m away. Tip the whole fixture forward by about 45° or lay it on its side.
+- The beam has to go down by at least 20°, or the lamp stays dark there, so that nobody is blinded. Only a lamp lower than 1.2 m may shine flatter, as its beam is below the eyes of a standing adult; mind children.
+- Points the motors cannot reach are replaced by the nearest ones they can reach, so the spot stays on, but it is not where the ball is. If it often stops at an edge, tip the fixture further towards it and calibrate again.
+- In the menu of the fixture: 11 channels, start address 1, sound mode off, and `bLAnd` on `bLAc`, so that it is dark when HaveOne is not running.
+
+### Calibration (F12)
+
+Somebody walks over the court and brings the spot to their own feet in several places. From this, the app computes where the lamp is and how it is turned (`SpotModel.cs`), so nothing has to be measured. The game rests meanwhile.
+
+1. Press F12 and step onto the court. The spot shows gobo 1. The last line on the screen tells whether the lamp stands or hangs; the key H changes it, as up and down, left and right change places then.
+2. Bring the spot to your feet with your arms. The longer you hold an arm, the faster it gets, so a short gesture is a small step:
+
+   | | right arm | left arm |
+   |---|---|---|
+   | up | spot higher | spot lower |
+   | out to the side | turns to the right | turns to the left |
+
+3. Raise both arms for a second: the light turns green, the point is stored. To begin again, cross your arms to an X in front of your chest, hands up, for two seconds: the light turns red, all points are removed. (Folded arms do nothing.)
+4. Do this at the corners of the court, then in between. From the fourth point on, the spot follows your feet and only has to be corrected. At least 4 points, better 6. The screen shows how well they fit together.
+5. F12 saves and ends the calibration. With less than 4 points, or if they do not fit together, the old one stays.
+
+The arrow keys do the same as the arms. Backspace removes the last point, Delete starts from scratch with the motors in the middle. Every point is saved at once, also if there are less than 4 yet. The next calibration goes on with them: points can be added or corrected, a new one replaces an old one within 30 cm.
+
+**Whenever the lamp or the sensor has been moved, remove all points (arms crossed or Delete) and calibrate again.**
+
+### Settings
+
+`spot.xml` in the data folder is written by the calibration. It may be edited while the app is not running:
+
+```xml
+<spot port="auto" address="1" channels="11" brightness="1" lead="0.12" mount="hanging">
+  <marker right="0" back="1.2" />
+  <invitation gobo="1" />
+  <points ... />
+  <calibration ... />
+</spot>
+```
+
+`port` is `auto`, `off` or e.g. `COM5`. `mount` is `standing` (the default) or `hanging`, see the key H above. `lead` is how many seconds the shadow of the ball is ahead, because the motors are late. `marker` is the own place, in meters to the right of the sensor (looking at it) and away from it. `gobo` is the one that shakes at the feet (0 = open, 1 to 7).
+
 ## Architecture
 
 ```
-Kinect v2 --(SDK 2.0, BodyFrame)--> C# app --(SerialPort)--> USB-DMX interface --(XLR)--> moving head
-                                      |
-                                      +-- skeleton -> target point on the floor -> pan/tilt
-                                      +-- HandState -> color/gobo/dimmer
+Kinect v2 --(SDK 2.0, BodyFrame)--> MainWindow --> Scene --> screen
+                                                     |
+                                                     +--> SpotDirector --> SpotModel --> SpotLight --(USB-DMX interface)--> moving head
+                                                          what and where   pan and tilt   color, dimmer
 ```
 
-Building blocks:
-
-1. **Kinect input:** BodyFrame reader (exists). Provides joints, `HandState` and `FloorClipPlane` per frame.
-2. **Target selection:** pick one person (e.g. the closest or the first tracked).
-3. **Smoothing:** `smoothed += 0.2 * (new - smoothed)` on the target point.
-4. **Geometry:** project the target onto the floor and compute pan/tilt relative to the fixture position (see below).
-5. **DMX output:** 512-channel buffer, sent by a timer at a fixed rate.
-6. **Gestures:** `HandState` open/closed/lasso switches gobo, color, dimmer.
-7. **Calibration:** pan/tilt offsets and fixture position in a configuration file, not in code (also COM port, channel numbers, send rate).
-
-### Geometry: person → pan/tilt
-
-`BodyFrame.FloorClipPlane` gives the floor plane A·x + B·y + C·z + W = 0, with (A, B, C) the "up" normal and W the height of the Kinect above the floor. This makes the coordinate system independent of the Kinect's tilt.
-
-```csharp
-// floor = bodyFrame.FloorClipPlane (x, y, z = up normal, w = Kinect height)
-// p     = body.Joints[JointType.SpineBase].Position
-// head  = measured position of the moving head in Kinect camera space (meters)
-
-Vector3 up = new Vector3(floor.X, floor.Y, floor.Z);
-Vector3 P  = new Vector3(p.X, p.Y, p.Z);
-Vector3 target = P - (Vector3.Dot(up, P) + floor.W) * up;   // point on the floor
-Vector3 fwd    = Vector3.Normalize(new Vector3(0, 0, 1) - up * up.Z);
-Vector3 right  = Vector3.Cross(up, fwd);
-
-Vector3 d = target - head;
-float dx = Vector3.Dot(d, right), dz = Vector3.Dot(d, fwd), dy = Vector3.Dot(d, up);
-
-double pan  = Math.Atan2(dx, dz) * 180 / Math.PI;                         // direction
-double tilt = Math.Atan2(Math.Sqrt(dx * dx + dz * dz), -dy) * 180 / Math.PI; // 0° = straight down
-// then scale with 540° (pan) / 205° (tilt) plus offsets to 16 bit and write coarse + fine channels
-```
-
-To check: the sign of `right`/`dx` (handedness is easy to mix up), and the zero direction of the fixture (use `panOffset`/`tiltOffset`). Calibrate by standing at a known spot and adjusting the offsets until the spot is at the person's feet, then cross-check at two or three other spots.
+`SpotLight` fills a buffer with 512 channels, which a thread of its own sends 40 times per second. The classes for DMX in `DmxTest/Dmx/` belong to both projects.
 
 ## Safety
 
-- Moving heads are very bright: always aim at the floor/feet, never at head height. The geometry targets the floor point; keep it that way.
+- Moving heads are very bright: always aim at the floor/feet, never at head height. `SpotDirector` only aims at points on the floor; keep it that way. During the calibration, the spot goes wherever it is sent to, with less light.
 - Mount the fixture securely (clamp plus safety cable), preferably high and steep above the area so the gobo is not stretched into an oval.
 - Dark room and light floor; 60 W LED has little effect otherwise.
-
-## Next steps
-
-1. Bring the `DmxTest/Dmx/` classes into the WPF project.
-2. Connect the Kinect skeleton to the DMX output (fixed fixture position, one body, pan/tilt only).
-3. Add calibration and smoothing.
-4. Add gestures (color, gobo, dimmer).
-5. Optional: a ceiling projector for a real avatar, with the moving head as accent light.
 
 ## License
 

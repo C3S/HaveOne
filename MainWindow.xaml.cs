@@ -3,7 +3,8 @@
 //------------------------------------------------------------------------------
 // The only window: shows the scene, passes the frames of the sensor on to it, and the mouse and
 // the keys to the simulated players.
-//   Esc = quit, F1 / F2 = simulated player 1 / 2, F11 = full screen or window
+//   Esc = quit, F1 / F2 = simulated player 1 / 2, F11 = full screen or window,
+//   F12 = calibration of the moving head (see SpotCalibration; also arrow keys, H, Backspace, Delete)
 //------------------------------------------------------------------------------
 
 namespace HaveOne
@@ -130,6 +131,27 @@ Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Window
                 case Key.F11:
                     this.ShowFullScreen(!this.fullScreen);
                     break;
+
+                case Key.F12:
+                    if (!e.IsRepeat)
+                        this.scene.ToggleSpotCalibration();
+                    e.Handled = true;
+                    break;
+
+                case Key.Back:
+                    if (this.scene.CalibratesSpot && !e.IsRepeat)
+                        this.scene.RemoveLastSpotPoint();
+                    break;
+
+                case Key.H:
+                    if (this.scene.CalibratesSpot && !e.IsRepeat)
+                        this.scene.ToggleSpotMount();
+                    break;
+
+                case Key.Delete:
+                    if (this.scene.CalibratesSpot && !e.IsRepeat)
+                        this.scene.RestartSpotCalibration();
+                    break;
             }
         }
 
@@ -143,6 +165,7 @@ Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Window
             this.noSensorTimer.Stop();
             this.frames.Dispose();
             this.sensor.Close();
+            this.scene.CloseSpot();
             this.scene.CloseGrabLog();
         }
 
@@ -179,7 +202,19 @@ Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Window
             }
 
             this.lastSensorFrame = this.appUptime.Elapsed;
+            this.UpdateSpotKeys();
             this.scene.ShowFrame(this.people, floor);
+        }
+
+        /// <summary>
+        /// Arrow keys move the spot during its calibration
+        /// </summary>
+        private void UpdateSpotKeys()
+        {
+            if (!this.scene.CalibratesSpot)
+                return;
+            Func<Key, int> down = key => this.IsActive && Keyboard.IsKeyDown(key) ? 1 : 0;
+            this.scene.SetSpotKeys(down(Key.Right) - down(Key.Left), down(Key.Up) - down(Key.Down));
         }
 
         /// <summary>
@@ -198,6 +233,7 @@ Das Kinect-Mikrofon selbst darf nicht deaktiviert werden. Nach größeren Window
                 this.scene.ShowNoSensorMessage(NoSensorMessageSeconds);
             }
 
+            this.UpdateSpotKeys();
             this.scene.ShowFrame(NoBodies, new Vector4());
         }
 

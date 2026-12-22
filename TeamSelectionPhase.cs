@@ -1102,8 +1102,23 @@ namespace HaveOne
         // drawing
         // ---------------------------------------------------------------------
 
+        /// <summary>
+        /// Whether the latest picture shows the way to a team, and with it the place of HaveOne
+        /// </summary>
+        public bool ShowsSignpost { get; private set; }
+
+        /// <summary>
+        /// TrackingIds of those who are asked whether they want to play
+        /// </summary>
+        public IList<ulong> Addressed
+        {
+            get { return this.invitation.Addressed; }
+        }
+
         public void Draw(DrawingContext dc, long nowMs)
         {
+            this.ShowsSignpost = false;
+
             // nothing can be seen behind a page of the guide or the privacy statement
             if (this.info.Cover >= 1)
             {
@@ -1388,8 +1403,10 @@ namespace HaveOne
         /// </summary>
         private void DrawSignpost(DrawingContext dc, int p, HabitatAssembly team, Color color, long nowMs)
         {
-            if (this.floorplan.Shows(team))
-                this.floorplan.Draw(dc, this.SignpostPanel(p), team, color, nowMs);
+            if (!this.floorplan.Shows(team))
+                return;
+            this.floorplan.Draw(dc, this.SignpostPanel(p), team, color, nowMs);
+            this.ShowsSignpost = true;
         }
 
         private void DrawLogo(DrawingContext dc, HabitatAssembly a, long nowMs)

@@ -73,6 +73,14 @@ namespace HaveOne
             get { return this.stage != Stage.Off; }
         }
 
+        /// <summary>
+        /// TrackingIds of those who are meant by the question
+        /// </summary>
+        public IList<ulong> Addressed
+        {
+            get { return this.IsActive ? this.addressed : new List<ulong>(); }
+        }
+
         /// <param name="players">TrackingIds of the players of the last game</param>
         public void Start(IEnumerable<ulong> players)
         {

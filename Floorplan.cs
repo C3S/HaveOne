@@ -69,6 +69,14 @@ namespace HaveOne
         }
 
         /// <summary>
+        /// Ring around the own place: 0 = small and bright, towards 1 = large and faint
+        /// </summary>
+        public static double Pulse(long nowMs)
+        {
+            return (nowMs % PulseMs) / (double)PulseMs;
+        }
+
+        /// <summary>
         /// Whether the place of this assembly is known
         /// </summary>
         public bool Shows(HabitatAssembly team)
@@ -109,7 +117,7 @@ namespace HaveOne
             }
 
             Point p = toScreen.Transform(this.here);
-            double pulse = (nowMs % PulseMs) / (double)PulseMs;
+            double pulse = Pulse(nowMs);
             dc.DrawEllipse(null, Neon.Pen(HereColor, 1, (byte)(230 * (1 - pulse))), p, 2 + 6 * pulse, 2 + 6 * pulse);
             dc.DrawEllipse(Neon.Brush(HereColor), null, p, 2.2, 2.2);
 

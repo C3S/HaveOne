@@ -41,6 +41,11 @@
     <Page Remove="DmxTest\**;Demo\KinectStub\bin\**;Demo\KinectStub\obj\**;bin-demo\**;obj-demo\**;bin\**;bin-wine\**;obj\**;obj-wine\**;wine\**" />
   </ItemGroup>
 
+  <!-- the moving head, shared with DmxTest -->
+  <ItemGroup>
+    <Compile Include="DmxTest\Dmx\*.cs" Exclude="DmxTest\Dmx\RandomColorEffect.cs" LinkBase="Dmx" />
+  </ItemGroup>
+
   <ItemGroup>
     <Resource Include="Assemblies.xml" />
     <Resource Include="Floorplan.xml" />

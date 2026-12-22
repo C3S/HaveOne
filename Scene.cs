@@ -69,6 +69,10 @@ namespace HaveOne
             this.pong = new PongPhase(SceneWidth, SceneHeight, this.Project, new Badges(Path.Combine(Tournament.Folder, "badges")));
             this.demo = new DemoRally(SceneWidth, SceneHeight);
             this.Simulations = new[] { new SimulatedPlayer(0, SceneWidth, SceneHeight), new SimulatedPlayer(1, SceneWidth, SceneHeight) };
+            this.spotSettings = SpotSettings.Load(Path.Combine(Tournament.Folder, "spot.xml"));
+            this.spot = new SpotLight(this.spotSettings);
+            this.spotDirector = new SpotDirector(this.spotSettings);
+            this.spotCalibration = new SpotCalibration(this.spotSettings);
             this.OpenGrabLog();
         }
 
@@ -108,6 +112,18 @@ namespace HaveOne
         /// Rally of two bots on the start screen, now and then
         /// </summary>
         private DemoRally demo;
+
+        /// <summary>
+        /// Moving head that lights up the floor, see SpotDirector
+        /// </summary>
+        private readonly SpotSettings spotSettings;
+        private readonly SpotLight spot;
+        private readonly SpotDirector spotDirector;
+        private readonly SpotCalibration spotCalibration;
+        private Point3D[] spotCorners;  // of the court for the outline, null if there is none
+        private const long SpotNoteMs = 8000;
+        private string spotNote;        // what came out of the calibration
+        private long spotNoteUntilMs;
 
         private const long SaveRetryMs = 10000;
         private long lastSaveMs;
@@ -196,7 +212,7 @@ namespace HaveOne
         public void ShowFrame(Body[] bodies, Vector4 floor)
         {
             this.frameNumber++;
-            if ((this.grabLog != null || this.frameLog != null) && !TelemetryAllowed)
+            if ((this.grabLog != null || this.frameLog != null || this.spotLog != null) && !TelemetryAllowed)
                 this.CloseGrabLog();
 
             if (bodies == null)
@@ -249,6 +265,12 @@ namespace HaveOne
                     ArmsOut = AreArmsOut(body, jointPoints),
                     Head = body.Joints[JointType.Head].TrackingState == TrackingState.NotTracked ? (Point?)null : jointPoints[JointType.Head]
                 });
+            }
+
+            if (this.spotCalibration.IsRunning)
+            {
+                this.CalibrateSpot(tracked, up, dt, now);
+                return;
             }
 
             // test aid: simulated players 1 (F1) and 2 (F2), fed in like tracked bodies
@@ -439,6 +461,177 @@ namespace HaveOne
                 this.DrawNoSensorMessage(dc, now);
                 dc.Pop();
             }
+
+            // after drawing, so it is known what is on the screen
+            SpotCue cue = this.spotDirector.IsReady ? this.DirectSpot(tracked, simJoints3D, players, dt, now) : null;
+            this.spot.Show(cue, dt, now);
+            this.LogSpot(cue);
+        }
+
+        // ---------------------------------------------------------------------
+        // moving head
+        // ---------------------------------------------------------------------
+
+        /// <summary>
+        /// What the moving head shows in this frame, null = nothing
+        /// </summary>
+        private SpotCue DirectSpot(List<Tuple<Body, Dictionary<JointType, Point>>> tracked, Dictionary<JointType, Joint>[] simulated, PlayerPose[] players, double dt, long now)
+        {
+            PanTilt from = this.spot.Motors;
+            if (players == null || this.pong.IsRunning)
+                this.spotCorners = null;
+
+            // where everybody really is; the joints of the players have been moved to the court
+            var feet = new Dictionary<ulong, Point3D>();
+            bool seen;
+            foreach (var t in tracked)
+                feet[t.Item1.TrackingId] = SpotDirector.FeetOf(t.Item1.Joints, out seen);
+            for (int i = 0; i < 2; i++)
+            {
+                if (simulated[i] != null)
+                    feet[this.Simulations[i].Id] = SpotDirector.FeetOf(simulated[i], out seen);
+            }
+
+            if (players != null && this.pong.IsRunning)
+            {
+                if (!this.pong.IsOver)
+                    return this.spotDirector.Ball("ball", this.pong.BallInRoom(this.spotSettings.Lead), 1, from);
+
+                Point3D winner;
+                return this.pong.ShowsWinner && feet.TryGetValue(players[this.pong.Winner].TrackingId, out winner)
+                     ? this.spotDirector.Circle(winner, players[this.pong.Winner].Color, dt, from) : null;
+            }
+
+            if (players != null)
+            {
+                // goes on with the last corners while a player is not seen, and glides to new ones
+                const double CornerRate = 4;   // 1/s
+                Point3D[] corners = this.CourtCorners(players, feet);
+                for (int i = 0; corners != null && this.spotCorners != null && i < 4; i++)
+                    corners[i] = this.spotCorners[i] + (corners[i] - this.spotCorners[i]) * Math.Min(1, Math.Max(0, dt) * CornerRate);
+                this.spotCorners = corners ?? this.spotCorners;
+                return this.spotCorners == null ? null : this.spotDirector.Outline(this.spotCorners, new[] { players[0].Color, players[1].Color }, dt, from);
+            }
+
+            if (this.phase.IsDone)
+                return null;
+            if (this.phase.ShowsSignpost)
+                return this.spotDirector.Marker(now, from);
+
+            var asked = new List<KeyValuePair<ulong, Point3D>>();
+            foreach (ulong id in this.phase.Addressed)
+            {
+                Point3D p;
+                if (this.phase.PlayerOf(id) < 0 && feet.TryGetValue(id, out p))
+                    asked.Add(new KeyValuePair<ulong, Point3D>(id, p));
+            }
+
+            if (asked.Count > 0)
+                return this.spotDirector.Invite(asked, now, dt, from);
+
+            Point3D? ball = this.phase.DemoOpacity > 0 ? this.demo.BallInRoom(this.spotSettings.Lead) : null;
+            return ball == null ? null : this.spotDirector.Ball("demo", ball.Value, this.phase.DemoOpacity, from);
+        }
+
+        /// <summary>
+        /// Corners of the court in the room: two at player 1, then two at player 2. Before the court is
+        /// fixed, as it would be with the players where they are now; null if one of them is not seen.
+        /// </summary>
+        private Point3D[] CourtCorners(PlayerPose[] players, Dictionary<ulong, Point3D> feet)
+        {
+            const double Closest = 0.8;   // meters: too close together for a court
+            Court court = this.calibration.Court;
+            if (court != null)
+                return new[] { court.InRoom(-1, -1, 0), court.InRoom(-1, 1, 0), court.InRoom(1, 1, 0), court.InRoom(1, -1, 0) };
+
+            Point3D one, two;
+            if (!feet.TryGetValue(players[0].TrackingId, out one) || !feet.TryGetValue(players[1].TrackingId, out two))
+                return null;
+
+            one = this.spotDirector.Floor.Below(one);
+            two = this.spotDirector.Floor.Below(two);
+            Vector3D along = two - one;
+            if (along.Length < Closest)
+                return null;
+            Vector3D aside = Vector3D.CrossProduct(along, this.spotDirector.Floor.Up);
+            aside *= this.calibration.Span / 2 / aside.Length;
+            return new[] { one - aside, one + aside, two + aside, two - aside };
+        }
+
+        public bool CalibratesSpot
+        {
+            get { return this.spotCalibration.IsRunning; }
+        }
+
+        /// <summary>
+        /// Starts or ends the calibration of the moving head; F12 in the main window
+        /// </summary>
+        public void ToggleSpotCalibration()
+        {
+            if (!this.spotCalibration.IsRunning)
+            {
+                this.spotCalibration.Start(this.spot.Motors);
+                return;
+            }
+
+            this.spotNote = this.spotCalibration.Finish();
+            this.spotNoteUntilMs = this.clock.ElapsedMilliseconds + SpotNoteMs;
+        }
+
+        public void RestartSpotCalibration()
+        {
+            this.spotCalibration.StartFromScratch();
+        }
+
+        public void RemoveLastSpotPoint()
+        {
+            this.spotCalibration.RemoveLastPoint();
+        }
+
+        /// <summary>
+        /// Standing or hanging lamp, during its calibration
+        /// </summary>
+        public void ToggleSpotMount()
+        {
+            this.spotCalibration.ToggleMount();
+        }
+
+        /// <summary>
+        /// Moves the spot during the calibration, -1, 0 or 1 each
+        /// </summary>
+        public void SetSpotKeys(int right, int up)
+        {
+            this.spotCalibration.SetKeys(right, up);
+        }
+
+        /// <summary>
+        /// Switches the lamp off
+        /// </summary>
+        public void CloseSpot()
+        {
+            this.spot.Dispose();
+        }
+
+        /// <summary>
+        /// A frame of the calibration of the moving head, instead of everything else
+        /// </summary>
+        private void CalibrateSpot(List<Tuple<Body, Dictionary<JointType, Point>>> tracked, Vector3D up, double dt, long now)
+        {
+            var people = new Dictionary<ulong, IReadOnlyDictionary<JointType, Joint>>();
+            foreach (var t in tracked)
+                people[t.Item1.TrackingId] = t.Item1.Joints;
+
+            SpotCue cue = this.spotCalibration.Update(dt, people, up);
+            this.spot.Show(cue, dt, now);
+            this.LogSpot(cue);
+
+            using (DrawingContext dc = this.picture.Open())
+            {
+                dc.PushClip(this.frame);
+                dc.DrawGeometry(Brushes.Black, null, this.frame);
+                this.spotCalibration.Draw(dc, SceneWidth, SceneHeight, this.spotSettings.Problem ?? this.spot.Status);
+                dc.Pop();
+            }
         }
 
         /// <summary>
@@ -582,7 +775,9 @@ namespace HaveOne
                 }
             }
 
-            string problem = this.tournament.Problem ?? this.testTournament.Problem;
+            string problem = this.tournament.Problem ?? this.testTournament.Problem ?? this.spotSettings.Problem;
+            if (problem == null && this.clock.ElapsedMilliseconds < this.spotNoteUntilMs)
+                problem = this.spotNote;
             if (problem != null)
                 label = Lang.Concat(label, label.Length == 0 ? "" : " | ", problem);
 
@@ -1010,6 +1205,7 @@ namespace HaveOne
 
         private StreamWriter grabLog = null;
         private StreamWriter frameLog = null;
+        private StreamWriter spotLog = null;
 
         /// <summary>
         /// The logs record the wire frames of everybody in front of the sensor. They are a tool for
@@ -1099,12 +1295,41 @@ namespace HaveOne
                 this.frameLog.WriteLine("t_ms,frame,bodyCount,tracked,trackedIds,floorX,floorY,floorZ,floorW,turn1,turn2,error");
 
                 this.grabLog.WriteLine("t_ms,frame,trackingId,hand,state,confidence,handX,handY,grabTarget,msSinceClosed,releaseCount,targetX,targetY,targetSize,cameraX,cameraY,cameraZ");
+                this.spotLog = new StreamWriter(Path.Combine(dir, "spot-" + stamp + ".csv"), false) { AutoFlush = true };
+                this.spotLog.WriteLine("t_ms,cue,pan,tilt,wheel,gobo,shake,brightness,level,right,back");
                 Debug.WriteLine("Grab log: " + this.GrabLogPath);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("Could not open grab log: " + ex.Message);
                 this.grabLog = null;
+            }
+        }
+
+        /// <summary>
+        /// One line per frame while the moving head has something to do; right and back: where it points on the floor
+        /// </summary>
+        private void LogSpot(SpotCue cue)
+        {
+            if (this.spotLog == null || cue == null)
+                return;
+
+            CultureInfo ci = CultureInfo.InvariantCulture;
+            Point3D? hit = this.spotDirector.IsReady ? this.spotSettings.Model.Hit(cue.Motors, this.spotSettings.Floor) : null;
+            Func<Vector3D, string> along = axis => hit == null ? "" : Vector3D.DotProduct((Vector3D)hit.Value, axis).ToString("F3", ci);
+            try
+            {
+                this.spotLog.WriteLine(string.Join(",", new[]
+                {
+                    this.clock.ElapsedMilliseconds.ToString(ci), cue.Name, cue.Motors.Pan.ToString("F5", ci), cue.Motors.Tilt.ToString("F5", ci),
+                    cue.Wheel.ToString(ci), cue.Gobo.ToString(ci), cue.Shake ? "1" : "0", cue.Brightness.ToString("F2", ci), this.spot.Level.ToString("F2", ci),
+                    hit == null ? "" : along(this.spotSettings.Floor.Right), hit == null ? "" : along(this.spotSettings.Floor.Back)
+                }));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Spot log write failed: " + ex.Message);
+                this.spotLog = null;
             }
         }
 
@@ -1172,6 +1397,12 @@ namespace HaveOne
             {
                 this.frameLog.Dispose();
                 this.frameLog = null;
+            }
+
+            if (this.spotLog != null)
+            {
+                this.spotLog.Dispose();
+                this.spotLog = null;
             }
         }
     }

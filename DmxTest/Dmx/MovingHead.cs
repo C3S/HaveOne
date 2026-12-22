@@ -335,13 +335,10 @@ namespace HaveOne.Dmx
         /// <summary>Pan/Tilt als 16-Bit-Wert (0..65535). Ohne Fine-Kanaele zaehlt nur das obere Byte.</summary>
         public void SetPanTilt(ushort pan, ushort tilt)
         {
-            this.dmx.Set(this.PanChannel, (byte)(pan >> 8));
-            this.dmx.Set(this.TiltChannel, (byte)(tilt >> 8));
-            if (this.HasFineChannels)
-            {
-                this.dmx.Set(this.PanFineChannel, (byte)(pan & 0xFF));
-                this.dmx.Set(this.TiltFineChannel, (byte)(tilt & 0xFF));
-            }
+            // Pan und Tilt liegen in beiden Modi am Anfang hintereinander.
+            this.dmx.Set(this.PanChannel, this.HasFineChannels
+                ? new[] { (byte)(pan >> 8), (byte)(pan & 0xFF), (byte)(tilt >> 8), (byte)(tilt & 0xFF) }
+                : new[] { (byte)(pan >> 8), (byte)(tilt >> 8) });
         }
 
         public void SetColor(byte value)

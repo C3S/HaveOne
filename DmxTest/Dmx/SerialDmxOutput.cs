@@ -93,6 +93,16 @@ namespace HaveOne.Dmx
             }
         }
 
+        public void Set(int firstChannel, byte[] values)
+        {
+            DmxUniverse.CheckChannel(firstChannel);
+            DmxUniverse.CheckChannel(firstChannel + values.Length - 1);
+            lock (this.sync)
+            {
+                Array.Copy(values, 0, this.universe, firstChannel - 1, values.Length);
+            }
+        }
+
         public byte Get(int channel)
         {
             DmxUniverse.CheckChannel(channel);

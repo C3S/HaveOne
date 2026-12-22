@@ -48,6 +48,14 @@
     <Page Remove="DmxTest\**;Demo\**;bin\**;bin-wine\**;bin-demo\**;obj\**;obj-wine\**;obj-demo\**" />
   </ItemGroup>
 
+  <!-- the moving head, shared with DmxTest; there is no lamp at the demo, so no serial port (NO_DMX, see SpotLight) -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);NO_DMX</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="DmxTest\Dmx\IDmxOutput.cs;DmxTest\Dmx\NullDmxOutput.cs;DmxTest\Dmx\MovingHead.cs" LinkBase="Dmx" />
+  </ItemGroup>
+
   <ItemGroup>
     <Resource Include="Assemblies.xml" />
     <Resource Include="Floorplan.xml" />

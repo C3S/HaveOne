@@ -99,6 +99,15 @@ namespace HaveOne
         }
 
         /// <summary>
+        /// The same point where it really is in the room: on the screen, the players are moved to
+        /// the ends of the court, here the court goes from one player to the other
+        /// </summary>
+        public Point3D InRoom(double along, double across, double height)
+        {
+            return this.At(along, across, height) - (this.Shift[0] * (1 - along) + this.Shift[1] * (1 + along)) / 2;
+        }
+
+        /// <summary>
         /// Direction along the court that points to the right on the screen: everybody stays on the
         /// side where the sensor sees them
         /// </summary>
@@ -230,6 +239,14 @@ namespace HaveOne
         public bool IsFinished
         {
             get { return this.Court != null && this.doneSeconds > DoneSeconds; }
+        }
+
+        /// <summary>
+        /// The larger arm span of the two players, an estimate at first; the court gets this wide
+        /// </summary>
+        public double Span
+        {
+            get { return this.LargerSpan > 0 ? this.LargerSpan : UsualSpan; }
         }
 
         public string Message

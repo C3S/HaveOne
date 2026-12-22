@@ -58,6 +58,14 @@ namespace HaveOne
         }
 
         /// <summary>
+        /// Where the ball would be in the room, null if there is none; see PongPhase.BallInRoom
+        /// </summary>
+        public Point3D? BallInRoom(double lead)
+        {
+            return this.IsRunning && this.court != null ? this.pong.BallInRoom(lead) : (Point3D?)null;
+        }
+
+        /// <summary>
         /// Maps camera space to the screen, as seen from behind the court
         /// </summary>
         public Point Project(Point3D p)

@@ -157,6 +157,37 @@ namespace HaveOne
             get { return this.velocity; }
         }
 
+        /// <summary>
+        /// The player who has won the match, as long as it is over
+        /// </summary>
+        public int Winner
+        {
+            get { return this.lastScorer; }
+        }
+
+        /// <summary>
+        /// True while the winner is shown, before the ranking
+        /// </summary>
+        public bool ShowsWinner
+        {
+            get { return this.state == State.Over; }
+        }
+
+        /// <summary>
+        /// Where the ball is in the room (see Court.InRoom) after a short time, for the moving head,
+        /// which is always a bit late
+        /// </summary>
+        /// <param name="lead">seconds</param>
+        public Point3D BallInRoom(double lead)
+        {
+            double limit = this.HalfLength - BallRadius, side = this.HalfWidth - BallRadius;
+            Vector3D way = this.state == State.Play ? this.velocity * lead : new Vector3D();
+            double x = Clamp(this.ball.X + way.X, -limit, limit);   // nobody knows yet where a player will return it to
+            double z = this.ball.Z + way.Z, unused = 0;
+            Reflect(ref z, ref unused, -side, side);
+            return this.court.InRoom(x / this.HalfLength, z / this.HalfWidth, 0);
+        }
+
         private double HalfLength
         {
             get { return this.court.Length / 2; }

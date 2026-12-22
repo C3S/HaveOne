@@ -67,9 +67,29 @@
     <Compile Include="RankingTable.cs" />
     <Compile Include="Scene.cs" />
     <Compile Include="SimulatedPlayer.cs" />
+    <Compile Include="SpotCalibration.cs" />
+    <Compile Include="SpotDirector.cs" />
+    <Compile Include="SpotLight.cs" />
+    <Compile Include="SpotModel.cs" />
+    <Compile Include="SpotSettings.cs" />
     <Compile Include="TeamSelectionPhase.cs" />
     <Compile Include="Tournament.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="DmxTest\Dmx\IDmxOutput.cs">
+      <Link>Dmx\IDmxOutput.cs</Link>
+    </Compile>
+    <Compile Include="DmxTest\Dmx\NullDmxOutput.cs">
+      <Link>Dmx\NullDmxOutput.cs</Link>
+    </Compile>
+    <Compile Include="DmxTest\Dmx\MovingHead.cs">
+      <Link>Dmx\MovingHead.cs</Link>
+    </Compile>
+    <Compile Include="DmxTest\Dmx\SerialDmxOutput.cs">
+      <Link>Dmx\SerialDmxOutput.cs</Link>
+    </Compile>
+    <Compile Include="DmxTest\Dmx\EnttecProOutput.cs">
+      <Link>Dmx\EnttecProOutput.cs</Link>
+    </Compile>
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>

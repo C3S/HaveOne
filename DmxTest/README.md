@@ -3,7 +3,7 @@
 Stand-alone-Konsolenprogramm zum Testen des USB-DMX-Interfaces (Eurolite USB-DMX512 PRO, Enttec-Pro-Protokoll) mit dem Moving Head, ohne Kinect.
 
 - Ziel: .NET Framework 4.8, C# 7.3, wie `HaveOne.csproj`.
-- Die Dateien in `Dmx/` (`IDmxOutput`, `EnttecProOutput`, `NullDmxOutput`, `MovingHead`) sind für die Übernahme ins WPF-Projekt gedacht (Namespace `HaveOne.Dmx`, nur `System.IO.Ports` aus `System.dll`).
+- Die Dateien in `Dmx/` (`IDmxOutput`, `EnttecProOutput`, `NullDmxOutput`, `MovingHead`) werden auch vom WPF-Projekt benutzt (Namespace `HaveOne.Dmx`, nur `System.IO.Ports` aus `System.dll`).
 - `Program.cs` enthält nur die Tastatursteuerung.
 
 ## Bauen und starten
