@@ -8,6 +8,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("HaveOne")]
 [assembly: AssemblyDescription("Habitat Augmented Virtuality Experiment One")]
 [assembly: AssemblyCopyright("© 2025-2026 Thomas Mielke, AGPL-3.0-or-later")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion("1.1.0")]
 [assembly: ComVisible(false)]

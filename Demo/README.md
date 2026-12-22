@@ -6,8 +6,8 @@ to look at the app without a sensor and without Windows.
 ## Run it
 
 ```sh
-tar -xzf HaveOne-Demo-1.0.0-linux.tar.gz
-cd HaveOne-Demo-1.0.0-linux
+tar -xzf HaveOne-Demo-1.1.0-linux.tar.gz
+cd HaveOne-Demo-1.1.0-linux
 ./run.sh
 ```
 
